@@ -8,8 +8,9 @@ remplace explicitement l'ancienne.
 
 ## D-001 — Dataset versionné sous `apps/api/dataset/`
 **Date** : 2026-12-06
-**Décision** : les images (12 Mo), les GIFs (126 Mo) et le JSON du catalogue sont
-déplacés de `exercices-dataset/` vers `apps/api/dataset/` et versionnés dans Git.
+**Décision** : les images (8,88 Mo), les GIFs (128,74 Mo) et le JSON du catalogue
+(2,25 Mo) sont déplacés de `exercices-dataset/` vers `apps/api/dataset/` et versionnés
+dans Git.
 **Pourquoi** : l'API sert les médias et importe le catalogue ; l'image Docker de l'API
 copie `apps/api`, donc le déploiement reste autonome, sans étape manuelle ni CDN
 externe. Les fichiers sont petits individuellement (max ~230 Ko) et le total reste
@@ -108,13 +109,18 @@ correction par réimport reste possible sans redéploiement de l'app.
 **Alternatives écartées** : surcharge par utilisateur (`exercise_overrides`),
 édition directe du catalogue côté client.
 
-## D-008 — Médias servis par l'API, cache disque côté client
-**Date** : 2026-12-06
+## D-008 — Médias servis par l'API, cache disque explicite côté client
+**Date** : 2026-12-06 (révisée à l'étape 1)
 **Décision** : les images et GIFs sont servis par `GET /media/...` depuis le conteneur
-API, avec cache HTTP long. Le client utilise `expo-image` (`cachePolicy="disk"`).
+API, avec cache HTTP long. Le client les télécharge via `expo-file-system` dans son
+répertoire de cache et suit chaque fichier dans la table locale `media_cache` (état,
+taille, dernier usage, épinglage). `expo-image` sert au rendu des images déjà
+téléchargées, pas de cache opaque.
 **Pourquoi** : un seul déploiement à gérer, pas de duplication des médias dans le
-bundle mobile, et les médias déjà consultés restent disponibles hors ligne.
-**Limite acceptée** : un média jamais consulté n'est pas disponible hors ligne.
+bundle mobile, et un contrôle explicite de ce qui reste hors ligne et de ce qui est
+nettoyé (favoris et exercices utilisés épinglés).
+**Limite acceptée** : un média jamais téléchargé n'est pas disponible hors ligne, sauf
+s'il est épinglé (téléchargement en amont).
 
 ## D-009 — SQLite web en alpha, natif prioritaire
 **Date** : 2026-12-06
@@ -214,7 +220,7 @@ tous les textes affichés proviennent de `apps/mobile/src/labels/fr.ts`.
 ## D-018 — Suppression de la démo `items` du template
 **Date** : 2026-12-06
 **Décision** : le module `items` (API, contrats, écrans, hooks, tests) est retiré à
-l'étape 1, une fois le socle UI posé. `auth`, `admin`, `health`, les plugins et les
+l'étape 2, une fois le socle UI posé. `auth`, `admin`, `health`, les plugins et les
 migrations du template sont conservés.
 **Pourquoi** : code de démonstration hors domaine ; le laisser exposerait un endpoint
 public inutile et brouillerait les conventions. Le module reste consultable dans
@@ -228,3 +234,168 @@ retirer au moment où on pose la nouvelle navigation ; tout le reste du template
 (authentification, admin, santé, migrations) est conservé, et le code supprimé reste
 visible dans l'historique Git. Si tu préfères la garder comme bac à sable, dis-le et
 on la laisse.
+
+## D-019 — Navigation : quatre onglets, réglages sur l'Accueil
+**Date** : 2026-12-06
+**Décision** : onglets `Accueil` / `Entraînement` / `Exercices` / `Historique`.
+`Entraînement` affiche un contrôle segmenté `Séances | Boucles` (un seul écran, deux
+listes). Les réglages sont un écran de pile accessible par une icône en haut à droite
+de l'Accueil. Les écrans de détail et le déroulé de séance sont des routes de pile hors
+onglets ; le déroulé de séance s'ouvre en modal plein écran.
+**Pourquoi** : respecte la navigation demandée, garde la barre d'onglets à quatre
+entrées stables et évite un cinquième onglet « Réglages » peu utilisé.
+**Alternatives écartées** : onglet Réglages dédié ; onglets imbriqués
+`Séances`/`Boucles` (deux barres d'onglets superposées).
+
+## D-020 — Normalisation du catalogue à l'import, valeurs brutes conservées
+**Date** : 2026-12-06
+**Décision** : l'import applique la table de normalisation du `PLAN.md` (§7.3) :
+minuscules sans accents, espaces compactés, pluriels alignés (`trapèze` → `trapèzes`),
+et regroupements éditoriaux explicites (`sangle abdominale` → `abdominaux`, `dos` →
+`dorsaux`, `soléaire` → `mollets`, etc.). La valeur d'origine reste dans le JSON
+`source`. `name_normalized` sert à la recherche, `base_name_normalized` (sans
+parenthèses ni « v. N ») à regrouper les variantes.
+**Pourquoi** : les filtres et la recherche doivent être prévisibles malgré les
+incohérences du dataset. Conserver la source permet de revenir sur un choix sans
+perdre l'information.
+**Alternatives écartées** : normalisation à la volée côté client (coût à chaque
+requête, résultats différents selon la version de l'app), correction manuelle des 1 324
+entrées.
+
+## D-021 — Doublons du dataset : tout conserver, marquer les doublons exacts
+**Date** : 2026-12-06
+**Décision** : aucun exercice n'est supprimé du catalogue. Les 7 paires de doublons
+exacts (même nom, même partie du corps, même matériel, même cible) reçoivent
+`duplicate_of` = identifiant canonique (le plus petit) ; l'UI les masque par défaut avec
+une option « afficher les doublons ». Les 2 paires d'homonymes à cible différente sont
+conservées et affichées avec leur cible en sous-titre. Les 75 groupes de variantes
+parentétiques restent des exercices distincts, regroupés visuellement par
+`base_name_normalized`.
+**Pourquoi** : les identifiants et les médias restent stables (pas de rupture de
+référence dans les séances), et l'utilisateur peut choisir la fiche qu'il préfère.
+**Alternatives écartées** : suppression des doublons à l'import (perte d'ids et de
+médias), fusion automatique des variantes (risque de confondre des exercices
+différents).
+
+## D-022 — Favoris d'exercices uniquement en v1
+**Date** : 2026-12-06
+**Décision** : la table `exercise_favorites` ne couvre que les exercices. Les modèles
+et les boucles n'ont pas de favori en v1.
+**Pourquoi** : le cahier des charges mentionne les favoris sans préciser les entités ;
+les exercices sont le cas d'usage principal (accès rapide et épinglage des médias). Cela
+limite les entités de synchronisation et les écrans.
+**Alternative** : généraliser plus tard avec une colonne `entity_type` si le besoin
+apparaît.
+
+## D-023 — Cache média : épinglage puis éviction LRU
+**Date** : 2026-12-06
+**Décision** : les médias des exercices favoris et des exercices utilisés (modèles,
+boucles, séances, séance en cours) sont épinglés et jamais supprimés. Les autres sont
+téléchargés à la demande (images à l'affichage, GIF au tap) et évincés en LRU au-delà
+d'un budget de 300 Mo, réglable. Aucun nettoyage pendant une séance en cours.
+**Pourquoi** : garantit que la séance et les exercices habituels restent utilisables
+hors ligne, tout en bornant l'espace disque sur mobile.
+**Alternatives écartées** : tout télécharger (139 Mo imposés à l'installation),
+cache opaque d'`expo-image` seul (pas de contrôle de l'épinglage ni du budget).
+
+## D-024 — Migrations et import du catalogue au démarrage de l'API
+**Date** : 2026-12-06
+**Décision** : le point d'entrée de production exécute, dans l'ordre, les migrations
+MongoDB puis l'import idempotent du catalogue, avant de démarrer Fastify. En
+développement, le compose continue de lancer le runner ; le même script est utilisé.
+**Pourquoi** : l'audit a montré que les conteneurs déployés ne lançaient aucune
+migration (seul le compose local le faisait). Sans cela, les collections, validateurs
+et index de synchronisation n'existeraient pas en staging/production. L'import compare
+un checksum et ne réécrit que ce qui a changé.
+**Alternatives écartées** : étape de déploiement séparée (facile à oublier), migration
+manuelle (contraire à l'automatisation du template).
+
+## D-025 — `expo-sqlite` plutôt que WatermelonDB
+**Date** : 2026-12-06
+**Décision** : `expo-sqlite` avec SQL écrit à la main, pas de WatermelonDB.
+**Comparaison** :
+
+| Critère | `expo-sqlite` | WatermelonDB |
+|---|---|---|
+| Intégration Expo | module officiel, config plugin, aucun build custom | nécessite Babel (decorators legacy), JSI, config native ; pas d'Expo Go |
+| Web | WASM + OPFS, alpha mais même API | Webpack + LokiJS, hors du flux Metro/Expo standard |
+| Modèle de données | SQL relationnel + JSON1, schéma libre | tables typées, relations, observables |
+| Sync | à écrire (push/pull, LWW) | protocole intégré (`lastPulledAt`, `changes`, `deleted`, `conflictResolver`) |
+| Contraintes Vidar | snapshot figé, segments JSON, curseur `(serverUpdatedAt, id)`, LWW par entité | protocole conçu pour une synchronisation par table ; le snapshot et le curseur personnalisé demandent des contournements |
+| Performance | requêtes indexées natives | très bonne, cache mémoire et observables |
+| Maintenance | suivi du SDK Expo | version npm 0.28.0, commits espacés (dernier visible août 2025), écosystème plus restreint |
+| Complexité | SQL et migrations à écrire | moins de SQL, mais couplage au framework et à son protocole |
+
+**Pourquoi** : le modèle de Vidar (document de séance figé, synchronisation par entité
+avec LWW et curseur serveur) ne correspond pas au protocole de WatermelonDB ; on
+écrirait de toute façon la sync. `expo-sqlite` est officiel, suit les versions d'Expo,
+fonctionne avec Metro sur toutes les plateformes et laisse le schéma entièrement
+maîtrisé.
+**Alternatives écartées** : WatermelonDB (poids d'intégration et protocole inadapté),
+Drizzle/Kysely (couche supplémentaire sans gain pour ce volume).
+
+## D-026 — Pas de recherche plein texte en v1
+**Date** : 2026-12-06
+**Décision** : la recherche d'exercices utilise `LIKE` sur `name_normalized` et
+`base_name_normalized`, avec les filtres indexés. Pas de FTS5.
+**Pourquoi** : 1 324 lignes, des requêtes instantanées, et FTS5 ajoute une option de
+compilation et une table à maintenir en synchronisation.
+**Alternative** : FTS5 plus tard si le catalogue grandit fortement.
+
+## D-027 — Design system monochrome, états par icônes
+**Date** : 2026-12-06
+**Décision** : tokens clair/sombre en noir et blanc (fond, surface, bordure, texte,
+texte secondaire, fond inversé). Aucune couleur d'accent ni de danger : la sélection
+utilise un fond contrasté + icône de coche ; les actions destructrices utilisent une
+icône de corbeille et une confirmation. Chiffres tabulaires et grande taille pour
+poids, répétitions et chrono ; cibles tactiles ≥ 48 dp.
+**Pourquoi** : exigence explicite du cahier des charges ; garantit un rendu identique
+sur Android et iOS sans dépendre des couleurs système.
+**Alternatives écartées** : accent bleu du template, rouge pour les actions
+destructrices (introduirait une couleur d'accent).
+
+## D-028 — API métier = synchronisation uniquement
+**Date** : 2026-12-06
+**Décision** : les entités métier ne reçoivent pas de routes CRUD REST. L'API expose
+`POST /sync/push`, `GET /sync/pull`, les routes d'authentification, de santé et de
+média. Les services et repositories restent découpés par domaine et testés
+directement.
+**Pourquoi** : le client écrit toujours dans SQLite d'abord ; un CRUD REST parallèle
+créerait deux chemins d'écriture et des risques de divergence. Une seule voie de
+synchronisation rend le comportement hors ligne et en ligne identique.
+**Alternatives écartées** : CRUD REST par entité (duplication de la logique et de la
+validation), GraphQL (dépendance et complexité inutiles).
+
+## D-029 — Volume média seedé depuis l'image
+**Date** : 2026-12-06
+**Décision** : en production, les médias sont servis depuis un volume monté
+(`/data/media`). Au démarrage, si le volume est vide ou si le checksum du dataset
+diffère, l'API y copie le contenu embarqué dans l'image. Le dataset reste versionné
+dans le dépôt et dans l'image ; le volume permet les mises à jour sans reconstruction.
+**Pourquoi** : répond à la demande d'un volume serveur derrière Fastify tout en gardant
+un déploiement autonome et reproductible. Le seed est idempotent et peu coûteux
+(139 Mo, une fois).
+**Alternatives écartées** : volume monté manuellement (dépend d'une opération humaine),
+service de stockage externe (dépendance supplémentaire).
+
+## D-030 — Exercices « à vérifier » et corrections ciblées
+**Date** : 2026-12-06
+**Décision** : les 17 exercices de type `à vérifier` sont importés et affichés avec un
+badge discret. La table de corrections de l'import force `duration` pour `3672` et
+`3318`, manifestement du cardio. Aucune autre correction de type n'est appliquée sans
+vérification manuelle.
+**Pourquoi** : ne pas inventer de type pour des entrées ambiguës, tout en corrigeant les
+deux cas évidents pour que la séance propose la bonne saisie.
+**Alternative** : exclure ces exercices du catalogue (perte de contenu valide).
+
+## D-031 — Intégrité référentielle vérifiée au push, dans l'ordre du lot
+**Date** : 2026-12-06
+**Décision** : le serveur applique un lot dans l'ordre `exercise` →
+`exerciseVariant` → `workoutTemplate` → `routine` → `exerciseFavorite` → `session`, et
+vérifie que chaque référence (`exerciseId`, `linkedExerciseId`, `templateIds`) existe
+déjà ou est créée dans le même lot. Une référence invalide rejette l'opération
+(`rejected`) sans bloquer les autres.
+**Pourquoi** : éviter les documents orphelins tout en permettant de créer un exercice
+perso et le modèle qui l'utilise hors ligne, puis de les pousser ensemble.
+**Alternative** : accepter les références pendantes et réparer plus tard (données
+incohérentes, écrans vides difficiles à diagnostiquer).
