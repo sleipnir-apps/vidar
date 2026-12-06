@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 const envSchema = z.object({
-  apiUrl: z.url().default("http://localhost:3000"),
+  // Android emulator reaches the host through 10.0.2.2; override for a real
+  // device (LAN IP) or the web build (localhost).
+  apiUrl: z.url().default("http://10.0.2.2:3000"),
   jwtAccessExpireTime: z.coerce.number().default(5 * 60 * 1000),
 });
 

@@ -1,0 +1,474 @@
+import {
+  CustomExerciseInputSchema,
+  UpdateCustomExerciseInputSchema,
+  type CustomExerciseInput,
+  type ExerciseDto,
+  type ExerciseFilterValuesResponse,
+  type ExerciseType,
+  type TrackingType,
+  type UpdateCustomExerciseInput,
+} from "@template/contracts";
+
+import {
+  buildExerciseSearchText,
+  newId,
+  nowIso,
+  rowToExercise,
+  type ExerciseRow,
+  type LocalExercise,
+} from "@/db/rows";
+import type { SqlDatabase } from "@/db/sql-database";
+import { enqueueOperation } from "@/sync/operation-writer";
+
+export interface LocalExerciseFilters {
+  search?: string;
+  bodyPart?: string;
+  muscle?: string;
+  equipment?: string;
+  type?: ExerciseType;
+  trackingType?: TrackingType;
+  source?: "all" | "catalog" | "custom";
+  favoritesOnly?: boolean;
+  page: number;
+  limit: number;
+}
+
+export interface LocalExercisePage {
+  data: LocalExercise[];
+  total: number;
+  totalPages: number;
+}
+
+interface FilterValueRow {
+  value: string;
+  count: number;
+}
+
+/** Reads and writes exercises (catalog + custom) in the local database. */
+export class ExerciseRepository {
+  constructor(private readonly db: SqlDatabase) {}
+
+  async countVisible(userId: string): Promise<number> {
+    const row = await this.db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM exercises
+        WHERE deleted_at IS NULL AND (source = 'catalog' OR user_id = ?)`,
+      [userId]
+    );
+    return row?.count ?? 0;
+  }
+
+  async countCatalog(): Promise<number> {
+    const row = await this.db.getFirstAsync<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM exercises WHERE source = 'catalog' AND deleted_at IS NULL"
+    );
+    return row?.count ?? 0;
+  }
+
+  async getById(userId: string, id: string): Promise<LocalExercise | null> {
+    const row = await this.db.getFirstAsync<ExerciseRow>(
+      `SELECT e.*,
+        EXISTS(
+          SELECT 1 FROM exercise_favorites f
+          WHERE f.exercise_id = e.id AND f.user_id = ? AND f.deleted_at IS NULL
+        ) AS is_favorite
+       FROM exercises e
+       WHERE e.id = ? AND e.deleted_at IS NULL
+         AND (e.source = 'catalog' OR e.user_id = ?)`,
+      [userId, id, userId]
+    );
+    return row ? rowToExercise(row) : null;
+  }
+
+  async list(userId: string, filters: LocalExerciseFilters): Promise<LocalExercisePage> {
+    const clauses = ["e.deleted_at IS NULL"];
+    const params: Array<string | number> = [];
+
+    if (filters.source === "catalog") {
+      clauses.push("e.source = 'catalog'");
+    } else if (filters.source === "custom") {
+      clauses.push("e.source = 'custom' AND e.user_id = ?");
+      params.push(userId);
+    } else {
+      clauses.push("(e.source = 'catalog' OR e.user_id = ?)");
+      params.push(userId);
+    }
+
+    if (filters.search) {
+      const needle = buildExerciseSearchText({
+        name: filters.search,
+        bodyPart: "",
+        equipment: "",
+        target: "",
+        muscleGroup: "",
+        secondaryMuscles: [],
+        type: "",
+      });
+      if (needle.length > 0) {
+        clauses.push("INSTR(e.search_text, ?) > 0");
+        params.push(needle);
+      }
+    }
+    if (filters.bodyPart) {
+      clauses.push("e.body_part = ?");
+      params.push(filters.bodyPart);
+    }
+    if (filters.muscle) {
+      clauses.push(
+        "(e.target = ? OR EXISTS (SELECT 1 FROM exercise_muscles m WHERE m.exercise_id = e.id AND m.muscle = ?))"
+      );
+      params.push(filters.muscle, filters.muscle);
+    }
+    if (filters.equipment) {
+      clauses.push("e.equipment = ?");
+      params.push(filters.equipment);
+    }
+    if (filters.type) {
+      clauses.push("e.type = ?");
+      params.push(filters.type);
+    }
+    if (filters.trackingType) {
+      clauses.push("e.tracking_type = ?");
+      params.push(filters.trackingType);
+    }
+    if (filters.favoritesOnly) {
+      clauses.push(
+        "EXISTS (SELECT 1 FROM exercise_favorites f WHERE f.exercise_id = e.id AND f.user_id = ? AND f.deleted_at IS NULL)"
+      );
+      params.push(userId);
+    }
+
+    const where = clauses.join(" AND ");
+    const countRow = await this.db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM exercises e WHERE ${where}`,
+      params
+    );
+    const total = countRow?.count ?? 0;
+    const offset = (filters.page - 1) * filters.limit;
+
+    const rows = await this.db.getAllAsync<ExerciseRow>(
+      `SELECT e.*,
+        EXISTS(
+          SELECT 1 FROM exercise_favorites f
+          WHERE f.exercise_id = e.id AND f.user_id = ? AND f.deleted_at IS NULL
+        ) AS is_favorite
+       FROM exercises e
+       WHERE ${where}
+       ORDER BY e.name COLLATE NOCASE ASC, e.id ASC
+       LIMIT ? OFFSET ?`,
+      [userId, ...params, filters.limit, offset]
+    );
+
+    return {
+      data: rows.map(rowToExercise),
+      total,
+      totalPages: Math.max(1, Math.ceil(total / filters.limit)),
+    };
+  }
+
+  /** Offline facet values and counts; the API is only used to verify them. */
+  async getFilterValues(userId: string): Promise<ExerciseFilterValuesResponse> {
+    const visible = `e.deleted_at IS NULL AND (e.source = 'catalog' OR e.user_id = ?)`;
+    const params = [userId];
+
+    const [bodyParts, equipments, targets, types, tracking, muscles] = await Promise.all([
+      this.db.getAllAsync<FilterValueRow>(
+        `SELECT e.body_part AS value, COUNT(*) AS count FROM exercises e
+          WHERE ${visible} GROUP BY e.body_part ORDER BY e.body_part COLLATE NOCASE`,
+        params
+      ),
+      this.db.getAllAsync<FilterValueRow>(
+        `SELECT e.equipment AS value, COUNT(*) AS count FROM exercises e
+          WHERE ${visible} GROUP BY e.equipment ORDER BY e.equipment COLLATE NOCASE`,
+        params
+      ),
+      this.db.getAllAsync<FilterValueRow>(
+        `SELECT e.target AS value, COUNT(*) AS count FROM exercises e
+          WHERE ${visible} GROUP BY e.target ORDER BY e.target COLLATE NOCASE`,
+        params
+      ),
+      this.db.getAllAsync<FilterValueRow>(
+        `SELECT e.type AS value, COUNT(*) AS count FROM exercises e
+          WHERE ${visible} GROUP BY e.type ORDER BY e.type COLLATE NOCASE`,
+        params
+      ),
+      this.db.getAllAsync<FilterValueRow>(
+        `SELECT e.tracking_type AS value, COUNT(*) AS count FROM exercises e
+          WHERE ${visible} GROUP BY e.tracking_type ORDER BY e.tracking_type COLLATE NOCASE`,
+        params
+      ),
+      this.db.getAllAsync<FilterValueRow>(
+        `SELECT m.muscle AS value, COUNT(DISTINCT e.id) AS count
+          FROM exercise_muscles m
+          JOIN exercises e ON e.id = m.exercise_id
+          WHERE ${visible}
+          GROUP BY m.muscle ORDER BY m.muscle COLLATE NOCASE`,
+        params
+      ),
+    ]);
+
+    return {
+      bodyPart: bodyParts,
+      equipment: equipments,
+      target: targets,
+      muscle: muscles,
+      type: types,
+      trackingType: tracking,
+    };
+  }
+
+  /** Cheap local suggestions when `/similar` is unreachable. */
+  async suggestSimilar(
+    userId: string,
+    exercise: { id: string; bodyPart: string; target: string },
+    limit = 8
+  ): Promise<LocalExercise[]> {
+    const rows = await this.db.getAllAsync<ExerciseRow>(
+      `SELECT e.*, 0 AS is_favorite FROM exercises e
+        WHERE e.deleted_at IS NULL AND e.id != ?
+          AND (e.body_part = ? OR e.target = ?)
+          AND (e.source = 'catalog' OR e.user_id = ?)
+        ORDER BY (e.body_part = ?) DESC, e.name COLLATE NOCASE ASC
+        LIMIT ?`,
+      [exercise.id, exercise.bodyPart, exercise.target, userId, exercise.bodyPart, limit]
+    );
+    return rows.map(rowToExercise);
+  }
+
+  async upsertCatalog(exercises: ExerciseDto[]): Promise<void> {
+    await this.db.withTransactionAsync(async () => {
+      for (const exercise of exercises) {
+        await this.writeExerciseRow({
+          ...exercise,
+          userId: null,
+          source: "catalog",
+          syncState: "synced",
+        });
+      }
+    });
+  }
+
+  /** Applies a pulled custom exercise. Caller enforces last-write-wins. */
+  async applyPull(
+    userId: string,
+    exercise: ExerciseDto,
+    serverUpdatedAt: string,
+    deletedAt: string | null
+  ): Promise<void> {
+    if (exercise.source !== "custom") return;
+    await this.db.withTransactionAsync(async () => {
+      await this.writeExerciseRow({
+        ...exercise,
+        userId,
+        source: "custom",
+        syncState: "synced",
+        serverUpdatedAt,
+        deletedAt,
+      });
+    });
+  }
+
+  async createCustom(userId: string, input: CustomExerciseInput): Promise<LocalExercise> {
+    const parsed = CustomExerciseInputSchema.parse(input);
+    const id = newId();
+    const timestamp = nowIso();
+
+    await this.db.withTransactionAsync(async () => {
+      const exercise = this.toLocalExercise(id, userId, "custom", parsed, timestamp, timestamp);
+      await this.writeExerciseRow({ ...exercise, syncState: "pending" });
+      await enqueueOperation(this.db, {
+        userId,
+        entityType: "exercise",
+        entityId: id,
+        action: "create",
+        payload: { ...parsed, createdAt: timestamp },
+        updatedAt: timestamp,
+      });
+    });
+
+    const created = await this.getById(userId, id);
+    if (!created) throw new Error("Created exercise is not readable.");
+    return created;
+  }
+
+  async updateCustom(
+    userId: string,
+    id: string,
+    patch: UpdateCustomExerciseInput
+  ): Promise<LocalExercise> {
+    const existing = await this.getById(userId, id);
+    if (!existing || existing.source !== "custom") {
+      throw new Error("Custom exercise not found.");
+    }
+    const parsedPatch = UpdateCustomExerciseInputSchema.parse(patch);
+    const merged = CustomExerciseInputSchema.parse({
+      name: existing.name,
+      type: existing.type,
+      bodyPart: existing.bodyPart,
+      equipment: existing.equipment,
+      target: existing.target,
+      muscleGroup: existing.muscleGroup,
+      secondaryMuscles: existing.secondaryMuscles,
+      instructions: existing.instructions,
+      instructionSteps: existing.instructionSteps,
+      trackingType: existing.trackingType,
+      ...parsedPatch,
+    });
+    const timestamp = nowIso();
+
+    await this.db.withTransactionAsync(async () => {
+      await this.writeExerciseRow({
+        ...this.toLocalExercise(id, userId, "custom", merged, existing.createdAt, timestamp),
+        syncState: "pending",
+        syncError: null,
+      });
+      await enqueueOperation(this.db, {
+        userId,
+        entityType: "exercise",
+        entityId: id,
+        action: "update",
+        payload: { ...merged, createdAt: existing.createdAt },
+        updatedAt: timestamp,
+      });
+    });
+
+    const updated = await this.getById(userId, id);
+    if (!updated) throw new Error("Updated exercise is not readable.");
+    return updated;
+  }
+
+  async deleteCustom(userId: string, id: string): Promise<void> {
+    const existing = await this.getById(userId, id);
+    if (!existing || existing.source !== "custom") {
+      throw new Error("Custom exercise not found.");
+    }
+    const timestamp = nowIso();
+
+    await this.db.withTransactionAsync(async () => {
+      await this.db.runAsync(
+        `UPDATE exercises
+          SET deleted_at = ?, updated_at = ?, sync_state = 'pending', sync_error = NULL
+          WHERE id = ? AND user_id = ?`,
+        [timestamp, timestamp, id, userId]
+      );
+      await enqueueOperation(this.db, {
+        userId,
+        entityType: "exercise",
+        entityId: id,
+        action: "delete",
+        payload: null,
+        updatedAt: timestamp,
+        deletedAt: timestamp,
+      });
+    });
+  }
+
+  private toLocalExercise(
+    id: string,
+    userId: string | null,
+    source: "catalog" | "custom",
+    input: CustomExerciseInput,
+    createdAt: string,
+    updatedAt: string
+  ): ExerciseDto & { userId: string | null } {
+    return {
+      id,
+      source,
+      name: input.name,
+      type: input.type,
+      bodyPart: input.bodyPart,
+      equipment: input.equipment,
+      target: input.target,
+      muscleGroup: input.muscleGroup ?? input.target,
+      secondaryMuscles: input.secondaryMuscles,
+      instructions: input.instructions,
+      instructionSteps: input.instructionSteps,
+      trackingType: input.trackingType,
+      image: null,
+      gifUrl: null,
+      attribution: null,
+      createdAt,
+      updatedAt,
+      userId,
+    };
+  }
+
+  private async writeExerciseRow(
+    exercise: ExerciseDto & {
+      userId: string | null;
+      syncState: "synced" | "pending" | "error";
+      syncError?: string | null;
+      serverUpdatedAt?: string | null;
+      deletedAt?: string | null;
+    }
+  ): Promise<void> {
+    const searchText = buildExerciseSearchText(exercise);
+    const deletedAt = exercise.deletedAt ?? null;
+    await this.db.runAsync(
+      `INSERT INTO exercises (
+        id, user_id, source, name, search_text, type, body_part, equipment, target,
+        muscle_group, secondary_muscles, instructions, instruction_steps, tracking_type,
+        image, gif_url, attribution, created_at, updated_at, deleted_at,
+        sync_state, sync_error, synced_at, server_updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        user_id = excluded.user_id,
+        source = excluded.source,
+        name = excluded.name,
+        search_text = excluded.search_text,
+        type = excluded.type,
+        body_part = excluded.body_part,
+        equipment = excluded.equipment,
+        target = excluded.target,
+        muscle_group = excluded.muscle_group,
+        secondary_muscles = excluded.secondary_muscles,
+        instructions = excluded.instructions,
+        instruction_steps = excluded.instruction_steps,
+        tracking_type = excluded.tracking_type,
+        image = excluded.image,
+        gif_url = excluded.gif_url,
+        attribution = excluded.attribution,
+        created_at = excluded.created_at,
+        updated_at = excluded.updated_at,
+        deleted_at = excluded.deleted_at,
+        sync_state = excluded.sync_state,
+        sync_error = excluded.sync_error,
+        synced_at = excluded.synced_at,
+        server_updated_at = COALESCE(excluded.server_updated_at, exercises.server_updated_at)`,
+      [
+        exercise.id,
+        exercise.userId,
+        exercise.source,
+        exercise.name,
+        searchText,
+        exercise.type,
+        exercise.bodyPart,
+        exercise.equipment,
+        exercise.target,
+        exercise.muscleGroup,
+        JSON.stringify(exercise.secondaryMuscles),
+        exercise.instructions,
+        JSON.stringify(exercise.instructionSteps),
+        exercise.trackingType,
+        exercise.image,
+        exercise.gifUrl,
+        exercise.attribution,
+        exercise.createdAt,
+        exercise.updatedAt,
+        deletedAt,
+        exercise.syncState,
+        exercise.syncError ?? null,
+        exercise.syncState === "synced" ? nowIso() : null,
+        exercise.serverUpdatedAt ?? null,
+      ]
+    );
+
+    await this.db.runAsync("DELETE FROM exercise_muscles WHERE exercise_id = ?", [exercise.id]);
+    const muscles = new Set<string>([exercise.target, ...exercise.secondaryMuscles]);
+    for (const muscle of muscles) {
+      await this.db.runAsync(
+        "INSERT OR IGNORE INTO exercise_muscles (exercise_id, muscle, is_secondary) VALUES (?, ?, ?)",
+        [exercise.id, muscle, muscle !== exercise.target ? 1 : 0]
+      );
+    }
+  }
+}

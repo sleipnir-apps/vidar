@@ -43,7 +43,7 @@ export default (): ExpoConfig => {
       predictiveBackGestureEnabled: false,
     },
     web: {
-      output: "static",
+      output: "single",
       favicon: "./src/assets/images/favicon.png",
     },
     plugins: [
@@ -55,6 +55,7 @@ export default (): ExpoConfig => {
         },
       ],
       "expo-router",
+      "expo-sqlite",
       [
         "expo-splash-screen",
         {
@@ -74,7 +75,7 @@ export default (): ExpoConfig => {
     extra: {
       appVariant: variant,
       eas: {
-        projectId: "",
+        projectId: "8ac99731-354d-40e7-a4b7-94fded76896b",
       },
     },
   };

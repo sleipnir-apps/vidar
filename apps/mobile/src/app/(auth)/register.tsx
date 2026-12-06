@@ -2,13 +2,16 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { RegisterInputSchema, type RegisterInput } from "@template/contracts";
 import { useRouter } from "expo-router";
 import { Controller, useForm } from "react-hook-form";
-import { StyleSheet, TextInput, Text, TouchableOpacity } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { ThemedText } from "@/components/themed-text";
+import { Button } from "@/components/ui/button";
+import { LabeledInput } from "@/components/ui/labeled-input";
+import { FontSizes, Spacing } from "@/constants/theme";
+import { authErrorMessage } from "@/features/auth/auth-errors";
 import { useRegister } from "@/features/auth/use-register";
-import { FontSizes, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import { labels } from "@/i18n/labels.fr";
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -21,145 +24,109 @@ export default function RegisterScreen() {
     formState: { errors },
   } = useForm<RegisterInput>({
     resolver: zodResolver(RegisterInputSchema),
-    defaultValues: {
-      email: "",
-      displayName: "",
-      password: "",
-    },
+    defaultValues: { email: "", displayName: "", password: "" },
   });
 
-  function onSubmit(data: RegisterInput) {
-    register(data, {
-      onSuccess: () => router.replace("/"),
-    });
-  }
-
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
-      <ThemedText type="title" style={styles.title}>
-        Inscription
-      </ThemedText>
-
-      <Controller
-        control={control}
-        name="displayName"
-        render={({ field: { onChange, value } }) => (
-          <TextInput
-            style={[styles.input, { color: theme.text, borderColor: theme.border }]}
-            placeholder="Nom d'affichage"
-            autoComplete="name"
-            textContentType="name"
-            onChangeText={onChange}
-            value={value ?? ""}
-            placeholderTextColor={theme.textSecondary}
-          />
-        )}
-      />
-      {errors.displayName && (
-        <ThemedText type="small" themeColor="danger">
-          {errors.displayName.message}
-        </ThemedText>
-      )}
-
-      <Controller
-        control={control}
-        name="email"
-        render={({ field: { onChange, value } }) => (
-          <TextInput
-            style={[styles.input, { color: theme.text, borderColor: theme.border }]}
-            placeholder="Email"
-            autoCapitalize="none"
-            autoComplete="email"
-            textContentType="emailAddress"
-            keyboardType="email-address"
-            importantForAutofill="yes"
-            onChangeText={onChange}
-            value={value ?? ""}
-            placeholderTextColor={theme.textSecondary}
-          />
-        )}
-      />
-      {errors.email && (
-        <ThemedText type="small" themeColor="danger">
-          {errors.email.message}
-        </ThemedText>
-      )}
-
-      <Controller
-        control={control}
-        name="password"
-        render={({ field: { onChange, value } }) => (
-          <TextInput
-            style={[styles.input, { color: theme.text, borderColor: theme.border }]}
-            placeholder="Mot de passe"
-            secureTextEntry
-            autoComplete="new-password"
-            textContentType="newPassword"
-            onChangeText={onChange}
-            value={value ?? ""}
-            placeholderTextColor={theme.textSecondary}
-          />
-        )}
-      />
-      {errors.password && (
-        <ThemedText type="small" themeColor="danger">
-          {errors.password.message}
-        </ThemedText>
-      )}
-
-      {error && (
-        <ThemedText type="small" themeColor="danger">
-          {error.message}
-        </ThemedText>
-      )}
-
-      <TouchableOpacity
-        style={[styles.button, { backgroundColor: theme.primary }]}
-        onPress={handleSubmit(onSubmit)}
-        disabled={isPending}
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <Text style={[styles.buttonText, { color: theme.onPrimary }]}>
-          {isPending ? "Inscription..." : "S'inscrire"}
-        </Text>
-      </TouchableOpacity>
+        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          <Text style={[styles.title, { color: theme.text }]}>{labels.auth.registerTitle}</Text>
 
-      <TouchableOpacity onPress={() => router.push("/(auth)/login")} style={styles.link}>
-        <ThemedText type="small" themeColor="primary">
-          Déjà un compte ? Se connecter
-        </ThemedText>
-      </TouchableOpacity>
+          <Controller
+            control={control}
+            name="displayName"
+            render={({ field: { onChange, value } }) => (
+              <LabeledInput
+                label={labels.auth.displayName}
+                value={value}
+                onChangeText={onChange}
+                autoComplete="name"
+                textContentType="name"
+                error={errors.displayName ? labels.auth.displayNameTooShort : undefined}
+              />
+            )}
+          />
+
+          <Controller
+            control={control}
+            name="email"
+            render={({ field: { onChange, value } }) => (
+              <LabeledInput
+                label={labels.auth.email}
+                value={value}
+                onChangeText={onChange}
+                autoCapitalize="none"
+                autoComplete="email"
+                textContentType="emailAddress"
+                keyboardType="email-address"
+                error={errors.email ? labels.auth.emailInvalid : undefined}
+              />
+            )}
+          />
+
+          <Controller
+            control={control}
+            name="password"
+            render={({ field: { onChange, value } }) => (
+              <LabeledInput
+                label={labels.auth.password}
+                value={value}
+                onChangeText={onChange}
+                secureTextEntry
+                autoComplete="new-password"
+                textContentType="newPassword"
+                error={errors.password ? labels.auth.passwordTooShort : undefined}
+              />
+            )}
+          />
+
+          {error ? (
+            <Text style={[styles.error, { color: theme.text }]}>{authErrorMessage(error)}</Text>
+          ) : null}
+
+          <Button
+            label={labels.auth.registerAction}
+            onPress={handleSubmit((data) => register(data))}
+            loading={isPending}
+          />
+
+          <View style={styles.linkRow}>
+            <Button
+              label={labels.auth.goToLogin}
+              variant="text"
+              onPress={() => router.push("/(auth)/login")}
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: { flex: 1 },
+  flex: { flex: 1 },
   container: {
-    flex: 1,
+    flexGrow: 1,
+    justifyContent: "center",
     padding: Spacing.four,
     gap: Spacing.three,
-    justifyContent: "center",
   },
   title: {
+    fontSize: FontSizes.xl,
+    fontWeight: 700,
     textAlign: "center",
-    marginBottom: Spacing.four,
+    marginBottom: Spacing.three,
   },
-  input: {
-    borderWidth: 1,
-    borderRadius: Radius.sm,
-    padding: Spacing.three,
-    fontSize: FontSizes.md,
+  error: {
+    fontSize: FontSizes.sm,
+    fontWeight: 600,
   },
-  button: {
-    padding: Spacing.three,
-    borderRadius: Radius.sm,
-    alignItems: "center",
-    marginTop: Spacing.two,
-  },
-  buttonText: {
-    fontSize: FontSizes.md,
-  },
-  link: {
-    marginTop: Spacing.two,
+  linkRow: {
     alignItems: "center",
   },
 });

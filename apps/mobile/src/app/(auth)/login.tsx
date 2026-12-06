@@ -2,21 +2,16 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { LoginInputSchema, type LoginInput } from "@template/contracts";
 import { useRouter } from "expo-router";
 import { Controller, useForm } from "react-hook-form";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import React from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  ActivityIndicator,
-} from "react-native";
 
+import { Button } from "@/components/ui/button";
+import { LabeledInput } from "@/components/ui/labeled-input";
+import { FontSizes, Spacing } from "@/constants/theme";
+import { authErrorMessage } from "@/features/auth/auth-errors";
 import { useLogin } from "@/features/auth/use-login";
-import { FontSizes, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { ThemedText } from "@/components/themed-text";
+import { labels } from "@/i18n/labels.fr";
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -29,143 +24,94 @@ export default function LoginScreen() {
     formState: { errors },
   } = useForm<LoginInput>({
     resolver: zodResolver(LoginInputSchema),
-    defaultValues: {
-      email: "",
-      password: "",
-    },
+    defaultValues: { email: "", password: "" },
   });
-
-  function onSubmit(data: LoginInput) {
-    login(data, {
-      onSuccess: () => router.replace("/"),
-    });
-  }
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
-      <View style={styles.container}>
-        <ThemedText type="title" style={styles.title}>
-          Connexion
-        </ThemedText>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          <Text style={[styles.title, { color: theme.text }]}>{labels.auth.loginTitle}</Text>
 
-        <Controller
-          control={control}
-          name="email"
-          render={({ field: { onChange, value } }) => (
-            <View style={styles.field}>
-              <TextInput
-                style={[styles.input, { color: theme.text, borderColor: theme.border }]}
-                placeholder="Email"
+          <Controller
+            control={control}
+            name="email"
+            render={({ field: { onChange, value } }) => (
+              <LabeledInput
+                label={labels.auth.email}
+                value={value}
+                onChangeText={onChange}
                 autoCapitalize="none"
                 autoComplete="email"
                 textContentType="emailAddress"
                 keyboardType="email-address"
-                importantForAutofill="yes"
-                onChangeText={onChange}
-                value={value ?? ""}
-                placeholderTextColor={theme.textSecondary}
+                error={errors.email ? labels.auth.emailInvalid : undefined}
               />
-              {errors.email && (
-                <Text style={[styles.errorText, { color: theme.danger }]}>
-                  {errors.email.message}
-                </Text>
-              )}
-            </View>
-          )}
-        />
+            )}
+          />
 
-        <Controller
-          control={control}
-          name="password"
-          render={({ field: { onChange, value } }) => (
-            <View style={styles.field}>
-              <TextInput
-                style={[styles.input, { color: theme.text, borderColor: theme.border }]}
-                placeholder="Mot de passe"
+          <Controller
+            control={control}
+            name="password"
+            render={({ field: { onChange, value } }) => (
+              <LabeledInput
+                label={labels.auth.password}
+                value={value}
+                onChangeText={onChange}
                 secureTextEntry
                 autoComplete="current-password"
                 textContentType="password"
-                onChangeText={onChange}
-                value={value ?? ""}
-                placeholderTextColor={theme.textSecondary}
+                error={errors.password ? labels.auth.passwordRequired : undefined}
               />
-              {errors.password && (
-                <Text style={[styles.errorText, { color: theme.danger }]}>
-                  {errors.password.message}
-                </Text>
-              )}
-            </View>
-          )}
-        />
+            )}
+          />
 
-        {error && <Text style={[styles.errorText, { color: theme.danger }]}>{error.message}</Text>}
+          {error ? (
+            <Text style={[styles.error, { color: theme.text }]}>{authErrorMessage(error)}</Text>
+          ) : null}
 
-        <TouchableOpacity
-          style={[
-            styles.button,
-            { backgroundColor: theme.primary },
-            isPending && styles.buttonDisabled,
-          ]}
-          onPress={handleSubmit(onSubmit)}
-          disabled={isPending}
-        >
-          {isPending ? (
-            <ActivityIndicator color={theme.onPrimary} />
-          ) : (
-            <Text style={[styles.buttonText, { color: theme.onPrimary }]}>Se connecter</Text>
-          )}
-        </TouchableOpacity>
+          <Button
+            label={labels.auth.loginAction}
+            onPress={handleSubmit((data) => login(data))}
+            loading={isPending}
+          />
 
-        <TouchableOpacity onPress={() => router.push("/(auth)/register")} style={styles.link}>
-          <ThemedText type="small" themeColor="primary">
-            Pas encore de compte ? S'inscrire
-          </ThemedText>
-        </TouchableOpacity>
-      </View>
+          <View style={styles.linkRow}>
+            <Button
+              label={labels.auth.goToRegister}
+              variant="text"
+              onPress={() => router.push("/(auth)/register")}
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
+  safeArea: { flex: 1 },
+  flex: { flex: 1 },
   container: {
-    flex: 1,
-    padding: Spacing.four,
+    flexGrow: 1,
     justifyContent: "center",
+    padding: Spacing.four,
     gap: Spacing.three,
   },
   title: {
+    fontSize: FontSizes.xl,
+    fontWeight: 700,
     textAlign: "center",
-    marginBottom: Spacing.four,
+    marginBottom: Spacing.three,
   },
-  field: {
-    marginBottom: Spacing.two,
+  error: {
+    fontSize: FontSizes.sm,
+    fontWeight: 600,
   },
-  input: {
-    borderWidth: 1,
-    borderRadius: Radius.sm,
-    padding: Spacing.three,
-    fontSize: FontSizes.md,
-  },
-  button: {
-    padding: Spacing.three,
-    borderRadius: Radius.sm,
+  linkRow: {
     alignItems: "center",
-    marginTop: Spacing.two,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    fontSize: FontSizes.md,
-  },
-  link: {
-    marginTop: Spacing.two,
-    alignItems: "center",
-  },
-  errorText: {
-    marginTop: 6,
   },
 });

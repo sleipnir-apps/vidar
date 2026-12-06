@@ -450,3 +450,118 @@ mais ne crée ni doublon ni version supplémentaire.
 propre lot après une réponse perdue.
 **Alternative** : réappliquer les égalités (`applied`), ce qui ferait avancer
 `serverUpdatedAt` à chaque rejeu et provoquerait du trafic de pull inutile.
+
+## D-037 — URL d'API par défaut pour l'émulateur Android
+**Date** : 2026-12-06
+**Décision** : `EXPO_PUBLIC_API_URL` vaut par défaut `http://10.0.2.2:3000`, l'alias
+de la machine hôte depuis l'émulateur Android. Le fichier `.env` permet de pointer
+vers un appareil physique, le staging ou la production.
+**Pourquoi** : l'étape cible Android en priorité ; `localhost` désignerait l'émulateur
+lui-même et non l'API.
+**Alternative** : obliger à renseigner l'URL à chaque lancement (friction inutile).
+
+## D-038 — Resynchronisation du catalogue par re-pagination complète
+**Date** : 2026-12-06
+**Décision** : au démarrage connecté, si le catalogue n'a pas été synchronisé depuis
+24 h, l'app reparcourt `GET /exercises?source=catalog` page par page et fait des
+upserts idempotents. La progression (`catalog_page`, `catalog_total`) est persistée
+après chaque page ; un téléchargement interrompu reprend à la page suivante.
+**Pourquoi** : l'API n'expose pas d'horodatage global du catalogue à comparer, et les
+1 324 exercices restent un volume modeste. L'upsert par identifiant rend le rejeu sûr.
+**Alternative** : endpoint dédié `catalog/updatedAt` + delta (à ajouter si le catalogue
+grossit fortement).
+
+## D-039 — Médias protégés par le jeton d'accès
+**Date** : 2026-12-06
+**Décision** : les téléchargements `expo-file-system` envoient `Authorization: Bearer`
+et `X-Client-Platform: mobile`. En cas de 401, le jeton est rafraîchi une fois puis la
+requête est rejouée ; un échec réseau conserve le fichier absent et affiche le
+placeholder, sans boucle de retry.
+**Pourquoi** : les médias sont servis derrière l'authentification de l'API ; le cache
+disque évite de re-télécharger à chaque affichage.
+**Alternative** : URLs signées (complexité serveur supplémentaire pour un bénéfice nul
+sur un client authentifié).
+
+## D-040 — Budget média par défaut à 150 Mo
+**Date** : 2026-12-06
+**Décision** : le plafond du cache média est de 150 Mo par utilisateur, réglable via
+`user_settings.media_budget_mb`. Au-delà, les fichiers non épinglés sont évincés du
+plus ancien au plus récent (`last_used_at`). Les favoris et les exercices présents
+dans un modèle sont épinglés.
+**Pourquoi** : répond au défaut demandé pour cette étape, tout en laissant la valeur
+configurable côté serveur.
+**Alternative** : 300/500 Mo (PLAN initial), trop agressif pour un premier socle.
+
+## D-041 — Transactions imbriquées = jointure de transaction
+**Date** : 2026-12-06
+**Décision** : l'adaptateur `SqlDatabase` compte la profondeur de transaction. Un
+repository qui appelle `withTransactionAsync` pendant l'application d'une page de pull
+rejoint la transaction ouverte par le moteur, au lieu d'ouvrir un `BEGIN` imbriqué.
+**Pourquoi** : SQLite refuse les transactions imbriquées ; l'application des données
+et l'avancée du curseur doivent rester atomiques. Une erreur dans une écriture remonte
+et fait annuler toute la page, curseur compris.
+**Alternative** : dupliquer chaque méthode `applyPull` en version « sans transaction »
+(risque d'oubli et de double code).
+
+## D-042 — Réglages médias locaux, réglages de compte synchronisés
+**Date** : 2026-12-06
+**Décision** : le thème et le budget média passent par `user_settings` et sont donc
+synchronisés ; l'option « GIF favoris en Wi-Fi » reste strictement locale.
+**Pourquoi** : le thème et le budget sont des préférences de compte utiles sur un
+second appareil ; le téléchargement en Wi-Fi dépend du réseau de l'appareil.
+**Alternative** : tout synchroniser (option Wi-Fi sans effet sur un appareil sans
+réseau mobile) ou tout garder local (thème perdu à la réinstallation).
+
+## D-043 — Filtres calculés localement, `/exercises/filters` en diagnostic
+**Date** : 2026-12-06
+**Décision** : les valeurs et compteurs de filtres affichés viennent toujours de
+SQLite (`getFilterValues`), afin de fonctionner hors ligne et d'inclure les exercices
+personnels. L'endpoint `GET /exercises/filters` n'est pas interrogé à chaque
+synchronisation : ses compteurs ne connaissent que le catalogue et divergeraient donc
+systématiquement. Il reste disponible pour un audit manuel.
+**Pourquoi** : une vérification automatique produirait de faux écarts et un appel
+réseau inutile au démarrage.
+**Alternative** : ne compter que le catalogue et retarder l'affichage des exercices
+persos dans les facettes.
+
+## D-044 — Build web : wasm Metro et en-têtes COOP/COEP
+**Date** : 2026-12-06
+**Décision** : `apps/mobile/metro.config.js` ajoute `wasm` aux extensions d'assets et
+pose les en-têtes `Cross-Origin-Embedder-Policy: credentialless` et
+`Cross-Origin-Opener-Policy: same-origin` sur le serveur de développement. La cible
+prioritaire reste Android ; le web sert de cible secondaire de vérification.
+**Pourquoi** : `expo-sqlite` charge son build web (alpha) via un worker qui importe un
+module WebAssembly. Sans ces réglages, Metro échoue au bundle avec
+« Worker chunk not found » (et le worker exige `SharedArrayBuffer`, donc COOP/COEP).
+**Alternative** : exclure expo-sqlite du web avec un adaptateur factice — le web
+n'aurait alors aucune base locale, contrairement au reste de l'app.
+
+## D-045 — Web en rendu « single » (SPA) plutôt que statique
+**Date** : 2026-12-06
+**Décision** : `web.output` passe de `static` à `single` dans `app.config.ts`.
+**Pourquoi** : en développement, le rendu statique des routes bundlait le worker
+d'`expo-sqlite` via `getStaticResourcesAsync` et échouait systématiquement avec
+« Worker chunk not found ». Le bundle web normal (lazy) fonctionne, le worker est servi
+et l'export de production émet bien `worker-<hash>.js`. L'app est entièrement
+authentifiée et rendue côté client : le rendu statique n'apporte rien ici.
+**Conséquence** : l'hébergement web doit renvoyer `index.html` pour les routes
+profondes (`/exercise/:id`, etc.) ; sans cela, un rechargement direct renvoie 404.
+**Alternatives écartées** : désactiver le lazy bundling (`EXPO_NO_METRO_LAZY=1`) —
+le bundle se construit mais le worker échoue à l'exécution (« Bundle splitting is
+required for Web Worker imports »), car la table des chemins asynchrones n'est plus
+générée. Garder `static` en production et `single` en développement — configuration
+divergente entre les deux modes, plus difficile à diagnostiquer.
+
+## D-046 — Web : médias en blob mémoire et alertes via window
+**Date** : 2026-12-06
+**Décision** : sur web, `media-cache.service.web.ts` remplace le cache disque par un
+`fetch` authentifié (jeton d'accès, refresh unique sur 401) converti en URL `blob:`
+gardée en mémoire pour la session. `Alert.alert`, non implémenté par
+react-native-web, est remplacé par `showAlert` (window.alert / window.confirm).
+**Pourquoi** : `expo-file-system` ne télécharge pas de fichiers dans le navigateur, et
+les médias de l'API exigent `Authorization` qu'une balise `<img>` ne peut pas envoyer.
+Les URL blob conservent l'animation des GIF et évitent un cache persistant inutile en
+développement web.
+**Alternative** : autoriser un jeton en query string sur `/media` (surface d'attaque
+supplémentaire) ou un cache IndexedDB (complexité non justifiée pour une cible
+secondaire).
