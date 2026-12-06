@@ -758,3 +758,17 @@ dans un état incohérent. Un point d'entrée unique rend le diagnostic et la re
 explicites.
 **Alternative** : gérer l'erreur écran par écran (dupliqué, et l'accueil ou
 l'entraînement restaient cassés sans message).
+
+## D-063 — Signaler une API de développement obsolète au login web
+
+**Date** : 2026-12-06
+**Décision** : après un login ou un register web en développement, si la réponse ne
+contient pas `refreshToken`, le client affiche un avertissement explicite invitant à
+redémarrer `bun run dev:api`. Le refresh web continue de privilégier le cookie et le
+repli `sessionStorage` de D-061.
+**Pourquoi** : `bun --watch` peut manquer un fichier remplacé (édition par
+renommage), et l'API continue alors de servir l'ancien code : le corps web n'a pas de
+refresh token et chaque refresh échoue en « Refresh token manquant », sans indice
+côté client. L'avertissement transforme cette panne silencieuse en action concrète.
+**Alternative** : documenter la procédure de redémarrage seulement (l'échec reste
+silencieux et se reproduit à chaque édition).

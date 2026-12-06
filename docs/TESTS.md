@@ -16,7 +16,7 @@ Résultats au 2026-12-06 :
 
 - `bun run lint` : 0 erreur, 0 avertissement (contrats, API, mobile).
 - `bun run typecheck` : 0 erreur (contrats, API, mobile).
-- `bun run test` : 21 tests contrats + 97 tests API + 70 tests mobile, 0 échec.
+- `bun run test` : 21 tests contrats + 97 tests API + 73 tests mobile, 0 échec.
 
 Les tests mobiles utilisent `bun:sqlite` en mémoire derrière la même interface que
 `expo-sqlite`, donc migrations et repositories sont exercés sans appareil.
@@ -35,6 +35,7 @@ Les tests mobiles utilisent `bun:sqlite` en mémoire derrière la même interfac
 | `src/sync/sync-queue.test.ts` | ordre de prise, fusion create/update, delete prioritaire, backoff |
 | `src/sync/sync-engine.test.ts` | rejeu d'un lot avec le même `operationId`, sans doublon |
 | `src/sync/sync-apply.test.ts` | pull paginé, curseur final, page invalide annulée, LWW |
+| `src/api/client.test.ts` | refresh web : envoi du token `sessionStorage` dans le corps, rotation conservée, repli sur le cookie sans token local, fin de session sur 401 |
 
 Côté contrats, `src/schemas/domain.test.ts` couvre les formes des modèles, des boucles
 et des séances (`loopEntryId` exige `loopId`, séance finie avec `endedAt`, etc.).
