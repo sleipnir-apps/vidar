@@ -399,3 +399,54 @@ déjà ou est créée dans le même lot. Une référence invalide rejette l'opé
 perso et le modèle qui l'utilise hors ligne, puis de les pousser ensemble.
 **Alternative** : accepter les références pendantes et réparer plus tard (données
 incohérentes, écrans vides difficiles à diagnostiquer).
+
+## D-032 — Journal de sync côté serveur
+**Date** : 2026-12-06
+**Décision** : chaque opération poussée est tracée dans une collection `sync_log`
+(`userId`, `clientId`, entité, id, statut, dates) avec un index TTL de 30 jours. Ce
+journal est un outil d'audit et de diagnostic, pas la file d'attente du client : la file
+d'attente hors ligne reste locale (SQLite, `sync_state` par ligne).
+**Pourquoi** : répond à la demande d'un « journal de sync » sans créer deux sources de
+vérité pour les écritures. Le TTL borne le stockage.
+**Alternative** : faire du journal serveur la source des pushes (rejoue, doublons,
+croissance non bornée).
+
+## D-033 — Une seule collection `exercises`
+**Date** : 2026-12-06
+**Décision** : exercices du catalogue (`ownerId: null`) et exercices personnels
+(`ownerId: <userId>`) vivent dans `exercises`, discriminés par `ownerId`, plutôt que dans
+deux collections. Les identifiants du catalogue (`^\d{4}$`) sont réservés et immuables.
+**Pourquoi** : recherche, filtres et suggestions proches balaient un seul index ; le
+sync ne doit pas fusionner deux sources.
+**Alternatives** : `custom_exercises` séparée (jointures applicatives, pagination
+double), duplication du catalogue par utilisateur (1 324 documents × N utilisateurs).
+
+## D-034 — Corrections manuelles préservées par `locked`
+**Date** : 2026-12-06
+**Décision** : l'import lit `catalog.corrections.json` (surcharges ciblées) et ignore
+tout document dont le champ `locked` vaut `true`. La comparaison se fait par hash du
+contenu normalisé ; relancer l'import ne réécrit que ce qui a changé.
+**Pourquoi** : satisfaire l'idempotence sans écraser une correction manuelle faite en
+base. Un exercice verrouillé reste servi tel quel jusqu'à déverrouillage explicite.
+**Alternative** : écraser systématiquement depuis la source (corrections perdues à chaque
+redéploiement).
+
+## D-035 — Médias sous `/api/v1/media`
+**Date** : 2026-12-06
+**Décision** : le volume média est monté dans le préfixe API (`/api/v1/media/…`), avec
+`Cache-Control: public, max-age=31536000, immutable` et `X-Content-Type-Options:
+nosniff`. Le chemin d'un média ne change jamais pour un exercice donné.
+**Pourquoi** : le client n'a qu'une seule base d'URL (`EXPO_PUBLIC_API_URL`), et le cache
+long est sûr puisque les chemins sont immuables. Le reverse proxy TLS n'a qu'un upstream.
+**Alternative** : servir les médias à la racine (deux origines/chemins à configurer côté
+mobile et proxy).
+
+## D-036 — Égalité d'horodatage traitée comme `stale`
+**Date** : 2026-12-06
+**Décision** : un push dont `updatedAt` est égal ou antérieur à la version serveur
+renvoie `stale` avec l'entité courante, sans réécriture. Un rejeu exact est donc `stale`
+mais ne crée ni doublon ni version supplémentaire.
+**Pourquoi** : LWW déterministe et idempotent en effet, même si le client rejoue son
+propre lot après une réponse perdue.
+**Alternative** : réappliquer les égalités (`applied`), ce qui ferait avancer
+`serverUpdatedAt` à chaque rejeu et provoquerait du trafic de pull inutile.

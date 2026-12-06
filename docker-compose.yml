@@ -36,7 +36,11 @@ services:
       - JWT_REFRESH_EXPIRES=7d
       - LOG_LEVEL=debug
       - CORS_ORIGINS=http://localhost,http://localhost:8080,http://localhost:8081,http://localhost:19006
-    command: sh -c "bun run apps/api/src/migrations/migration-runner.ts && bun run apps/api/src/server.ts"
+      - MEDIA_DIR=/data/media
+      - DATASET_DIR=/workspace/apps/api/dataset
+    volumes:
+      - media_data:/data/media
+    command: bun run apps/api/src/start.ts
     depends_on:
       mongodb:
         condition: service_healthy
@@ -58,3 +62,4 @@ services:
 
 volumes:
   mongodb_data:
+  media_data:

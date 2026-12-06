@@ -1,0 +1,140 @@
+import type {
+  ExerciseDto,
+  ExerciseFavoriteDto,
+  ExerciseVariantDto,
+  RoutineDto,
+  RoutineStatus,
+  SessionDto,
+  SessionStatus,
+  SyncEntity,
+  TemplateBlock,
+  WorkoutTemplateDto,
+} from "@template/contracts";
+import type { ExerciseDocument } from "../exercises/exercise.repository";
+import { toExerciseDto } from "../exercises/exercise.mapper";
+import type { ExerciseVariantDocument } from "../exercises/variant.repository";
+import { toVariantDto } from "../exercises/variant.mapper";
+import type { SyncDocument } from "./sync.repository";
+
+interface WorkoutTemplateDocument extends SyncDocument {
+  name: string;
+  blocks: TemplateBlock[];
+}
+
+interface RoutineDocument extends SyncDocument {
+  name: string;
+  status: RoutineStatus;
+  isCyclic: boolean;
+  templateIds: string[];
+  nextIndex: number;
+}
+
+interface FavoriteDocument extends SyncDocument {
+  exerciseId: string;
+}
+
+interface SessionDocument extends SyncDocument {
+  templateId: string | null;
+  routineId: string | null;
+  status: SessionStatus;
+  startedAt: Date;
+  finishedAt: Date | null;
+  countedInRoutine: boolean;
+  snapshot: unknown;
+  performed: unknown[];
+  notes: string | null;
+  restEndsAt: Date | null;
+}
+
+function iso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function nullableIso(value: Date | string | null): string | null {
+  return value === null ? null : iso(value);
+}
+
+export function toWorkoutTemplateDto(document: SyncDocument): WorkoutTemplateDto {
+  const template = document as WorkoutTemplateDocument;
+  return {
+    id: template._id,
+    name: template.name,
+    blocks: template.blocks,
+    createdAt: iso(template.createdAt as Date),
+    updatedAt: iso(template.updatedAt),
+    deletedAt: nullableIso(template.deletedAt),
+  };
+}
+
+export function toRoutineDto(document: SyncDocument): RoutineDto {
+  const routine = document as RoutineDocument;
+  return {
+    id: routine._id,
+    name: routine.name,
+    status: routine.status,
+    isCyclic: routine.isCyclic,
+    templateIds: routine.templateIds,
+    nextIndex: routine.nextIndex,
+    createdAt: iso(routine.createdAt as Date),
+    updatedAt: iso(routine.updatedAt),
+    deletedAt: nullableIso(routine.deletedAt),
+  };
+}
+
+export function toFavoriteDto(document: SyncDocument): ExerciseFavoriteDto {
+  const favorite = document as FavoriteDocument;
+  return {
+    id: favorite._id,
+    exerciseId: favorite.exerciseId,
+    createdAt: iso(favorite.createdAt as Date),
+    updatedAt: iso(favorite.updatedAt),
+    deletedAt: nullableIso(favorite.deletedAt),
+  };
+}
+
+export function toSessionDto(document: SyncDocument): SessionDto {
+  const session = document as SessionDocument;
+  return {
+    id: session._id,
+    templateId: session.templateId,
+    routineId: session.routineId,
+    status: session.status,
+    startedAt: iso(session.startedAt),
+    finishedAt: nullableIso(session.finishedAt),
+    countedInRoutine: session.countedInRoutine,
+    snapshot: session.snapshot as SessionDto["snapshot"],
+    performed: session.performed as SessionDto["performed"],
+    notes: session.notes,
+    restEndsAt: nullableIso(session.restEndsAt),
+    createdAt: iso(session.createdAt as Date),
+    updatedAt: iso(session.updatedAt),
+    deletedAt: nullableIso(session.deletedAt),
+  };
+}
+
+/** Client-facing payload for a stored entity. */
+export function toSyncData(
+  entity: SyncEntity,
+  document: SyncDocument
+):
+  | ExerciseDto
+  | ExerciseVariantDto
+  | WorkoutTemplateDto
+  | RoutineDto
+  | ExerciseFavoriteDto
+  | SessionDto {
+  switch (entity) {
+    case "exercise":
+      return toExerciseDto(document as unknown as ExerciseDocument);
+    case "exerciseVariant":
+      return toVariantDto(document as unknown as ExerciseVariantDocument);
+    case "workoutTemplate":
+      return toWorkoutTemplateDto(document);
+    case "routine":
+      return toRoutineDto(document);
+    case "exerciseFavorite":
+      return toFavoriteDto(document);
+    case "session":
+      return toSessionDto(document);
+  }
+}
