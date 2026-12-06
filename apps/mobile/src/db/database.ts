@@ -7,22 +7,44 @@ import type { SqlDatabase } from "./sql-database";
 const DATABASE_NAME = "vidar.db";
 
 let databasePromise: Promise<SqlDatabase> | null = null;
+let nativeDatabase: SQLite.SQLiteDatabase | null = null;
 
 /** Opens the local database once and runs pending migrations. */
 export function getDatabase(): Promise<SqlDatabase> {
   if (!databasePromise) {
-    databasePromise = SQLite.openDatabaseAsync(DATABASE_NAME).then(async (db) => {
-      const database = fromExpoDatabase(db);
-      await runMigrations(database);
-      return database;
+    databasePromise = openDatabase().catch((error: unknown) => {
+      // On web, OPFS allows a single open access handle per file and origin.
+      // Opening in another tab rejects here; reset so a retry can succeed
+      // once that tab is closed instead of caching the rejection forever.
+      databasePromise = null;
+      throw error;
     });
   }
   return databasePromise;
 }
 
-/** Only used by tests and by the "erase local data" logout path. */
+async function openDatabase(): Promise<SqlDatabase> {
+  const db = await SQLite.openDatabaseAsync(DATABASE_NAME);
+  nativeDatabase = db;
+  const database = fromExpoDatabase(db);
+  await runMigrations(database);
+  return database;
+}
+
+/**
+ * Releases the native connection. On web this frees the OPFS access handle so
+ * another tab can open the same database.
+ */
 export async function closeDatabase(): Promise<void> {
+  const pending = databasePromise;
   databasePromise = null;
+  if (pending) {
+    await pending.catch(() => undefined);
+  }
+  if (nativeDatabase) {
+    await nativeDatabase.closeAsync();
+    nativeDatabase = null;
+  }
 }
 
 /**

@@ -26,6 +26,7 @@ export interface ExerciseListResult {
   fetchNextPage: () => void;
   isFetchingNextPage: boolean;
   isLoading: boolean;
+  error: string | null;
   refetch: () => void;
 }
 
@@ -60,6 +61,11 @@ export function useExercises(filters: ExerciseListFilters): ExerciseListResult {
     },
     isFetchingNextPage: query.isFetchingNextPage,
     isLoading: query.isLoading,
+    error: query.error
+      ? query.error instanceof Error
+        ? query.error.message
+        : String(query.error)
+      : null,
     refetch: () => {
       void query.refetch();
     },

@@ -59,8 +59,15 @@ export default function ExercisesScreen() {
   const toggleFavorite = useToggleFavorite();
 
   const exerciseFilters: ExerciseListFilters = { ...filters, search: debouncedSearch || undefined };
-  const { items, total, fetchNextPage, isFetchingNextPage, isLoading, refetch } =
-    useExercises(exerciseFilters);
+  const {
+    items,
+    total,
+    fetchNextPage,
+    isFetchingNextPage,
+    isLoading,
+    error: listError,
+    refetch,
+  } = useExercises(exerciseFilters);
 
   const activeFilters: ActiveFilter[] = [];
   if (filters.favoritesOnly) {
@@ -173,6 +180,17 @@ export default function ExercisesScreen() {
           <Text style={[styles.gateHint, { color: theme.textSecondary }]}>
             {labels.exercises.catalogResume}
           </Text>
+        </View>
+      ) : showCatalogGate && listError ? (
+        <View style={styles.catalogGate}>
+          <Ionicons name="alert-circle-outline" size={40} color={theme.textSecondary} />
+          <Text style={[styles.gateTitle, { color: theme.text }]}>
+            {labels.exercises.storageUnavailable}
+          </Text>
+          <Text style={[styles.gateHint, { color: theme.textSecondary }]}>
+            {labels.exercises.storageUnavailableHint}
+          </Text>
+          <Button label={labels.common.retry} variant="secondary" onPress={refetch} />
         </View>
       ) : showCatalogGate && !online ? (
         <View style={styles.catalogGate}>

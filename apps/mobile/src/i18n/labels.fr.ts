@@ -75,6 +75,9 @@ export const labels = {
     empty: "Aucun exercice ne correspond à ta recherche.",
     emptyCatalog: "Le catalogue n'est pas encore disponible.",
     noNetwork: "Connecte-toi à internet pour télécharger le catalogue d'exercices.",
+    storageUnavailable: "La base locale est indisponible.",
+    storageUnavailableHint:
+      "Sur le web, ferme les autres onglets de l'application (une seule base peut être ouverte à la fois), puis réessaie.",
     syncCatalog: "Télécharger le catalogue",
     catalogProgress: (done: number, total: number) => `${done} / ${total}`,
     catalogDownloading: "Téléchargement du catalogue…",
