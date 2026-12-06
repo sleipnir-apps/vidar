@@ -26,9 +26,18 @@ export function getDatabase(): Promise<SqlDatabase> {
 async function openDatabase(): Promise<SqlDatabase> {
   const db = await SQLite.openDatabaseAsync(DATABASE_NAME);
   nativeDatabase = db;
-  const database = fromExpoDatabase(db);
-  await runMigrations(database);
-  return database;
+  try {
+    const database = fromExpoDatabase(db);
+    await runMigrations(database);
+    return database;
+  } catch (error) {
+    // A failed open must not leak the native connection: a later retry would
+    // open a second handle and make the migrations fail with "database is
+    // locked".
+    nativeDatabase = null;
+    await db.closeAsync().catch(() => undefined);
+    throw error;
+  }
 }
 
 /**

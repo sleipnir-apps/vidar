@@ -108,7 +108,7 @@ curl -X POST https://vidar-api.sleipnir.ovh/api/v1/auth/login \
 
 Sans `X-Client-Platform: mobile`, `refreshToken` est absent du corps et arrive dans le
 cookie `refresh_token` (`HttpOnly`, `Secure` et `SameSite=None` en production — HTTPS
-obligatoire —, `SameSite=Lax` en développement, `path=/auth`).
+obligatoire —, `SameSite=Lax` en développement, `path=/api/v1/auth`).
 
 ### Admin
 

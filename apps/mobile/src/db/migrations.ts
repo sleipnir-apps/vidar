@@ -304,6 +304,10 @@ export const LATEST_SCHEMA_VERSION = migrations.reduce(
  * `schema_version` (auditable history) and `PRAGMA user_version` (fast check).
  */
 export async function runMigrations(db: SqlDatabase): Promise<number> {
+  // Another handle (an older app instance, a Fast Refresh, a media worker)
+  // may still hold the write lock while the app restarts. Wait for it instead
+  // of failing the whole bootstrap with "database is locked".
+  await db.execAsync("PRAGMA busy_timeout = 5000;");
   await db.execAsync("PRAGMA journal_mode = WAL;");
   await db.execAsync(
     `CREATE TABLE IF NOT EXISTS schema_version (

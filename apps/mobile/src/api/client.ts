@@ -126,9 +126,16 @@ async function performRefresh(): Promise<RefreshOutcome> {
   const id = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
 
   try {
-    const refreshToken = await authStore.getRefreshToken();
     const isWeb = Platform.OS === "web";
-    const body = isWeb ? undefined : JSON.stringify({ refreshToken: refreshToken ?? "" });
+    const refreshToken = await authStore.getRefreshToken();
+
+    // Native clients must present a token. Without one the session is already
+    // unrecoverable: don't hammer the API with an empty body on every 401.
+    if (!isWeb && !refreshToken) {
+      return endSession();
+    }
+
+    const body = isWeb ? undefined : JSON.stringify({ refreshToken });
 
     const response = await fetch(`${env.apiUrl}${API_PREFIX}/auth/refresh`, {
       method: "POST",
@@ -142,17 +149,20 @@ async function performRefresh(): Promise<RefreshOutcome> {
     });
     clearTimeout(id);
 
-    if (response.status === 401 || response.status === 403) {
-      await authStore.clearTokens();
-      authEvents.emit();
-      return "unauthorized";
+    // 400 = malformed refresh payload, 401/403 = token missing/invalid/revoked.
+    // All three mean the session cannot be recovered; do not keep retrying.
+    if (response.status === 400 || response.status === 401 || response.status === 403) {
+      return endSession();
     }
     if (!response.ok) {
       // 5xx is a server problem, not a revoked session: keep the user in.
       return "network";
     }
 
-    const data = (await response.json()) as { accessToken: string; refreshToken?: string };
+    const data = (await response.json()) as { accessToken?: string; refreshToken?: string };
+    if (!data.accessToken) {
+      return endSession();
+    }
     await authStore.setTokens({
       accessToken: data.accessToken,
       refreshToken: data.refreshToken,
@@ -162,6 +172,13 @@ async function performRefresh(): Promise<RefreshOutcome> {
     clearTimeout(id);
     return "network";
   }
+}
+
+/** Drops the local session and notifies the app; the refresh cannot succeed. */
+async function endSession(): Promise<RefreshOutcome> {
+  await authStore.clearTokens();
+  authEvents.emit();
+  return "unauthorized";
 }
 
 async function readErrorPayload(response: Response): Promise<{

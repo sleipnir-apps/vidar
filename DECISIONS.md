@@ -704,3 +704,29 @@ boucle. Le curseur représente une séance réellement effectuée, pas un démar
 les identifiants ni les valeurs d'une séance déjà commencée ou terminée ; les tests
 vérifient l'égalité JSON du snapshot après ces opérations.
 **Alternative** : référencer les ids du modèle (une mise à jour réécrirait l'historique).
+
+## D-059 — Cookie de refresh scopé sur `/api/v1/auth`
+
+**Date** : 2026-12-06
+**Décision** : le cookie `refresh_token` est émis avec `path=${API_PREFIX}/auth`
+(`/api/v1/auth`), calculé depuis la constante de préfixe de l'API.
+**Pourquoi** : les routes d'authentification sont montées sous `/api/v1`. Un cookie
+scopé sur `/auth` n'était jamais envoyé à `/api/v1/auth/refresh`, d'où le 401
+« Refresh token manquant » côté web malgré un login réussi.
+**Alternative** : `path=/` (fonctionne mais expose le cookie à toutes les routes) ou
+dupliquer le préfixe dans le plugin (dérive silencieuse si le préfixe change).
+
+## D-060 — Un refresh sans issue ferme la session, SQLite attend le verrou
+
+**Date** : 2026-12-06
+**Décision** : côté mobile, l'absence de refresh token en SecureStore, une réponse
+400/401/403 ou une réponse 200 sans access token terminent la session localement sans
+nouvelle tentative. Côté SQLite, `PRAGMA busy_timeout = 5000` précède les migrations et
+un échec d'ouverture ferme la connexion native avant de réinitialiser le cache.
+**Pourquoi** : une session non récupérable renvoyait autrefois « network » et chaque
+requête 401 relançait un refresh vide ; les cycles et écritures concurrents pouvaient
+alors se heurter à « database is locked ». Attendre le verrou et ne pas laisser une
+connexion orpheline rendent le démarrage robuste après un reload ou une instance
+précédente encore ouverte.
+**Alternative** : traiter tous les 4xx comme réseau (boucle infinie de refresh) ou
+relancer les migrations à chaque échec sans fermer l'ancienne connexion.
