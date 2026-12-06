@@ -28,7 +28,9 @@
     "db:migrate:status": "bun run --cwd apps/api db:migrate:status",
     "db:migrate:create": "bun run --cwd apps/api db:migrate:create",
     "db:seed": "bun run --cwd apps/api db:seed",
-    "db:seed:test": "bun run --cwd apps/api db:seed:test"
+    "db:seed:test": "bun run --cwd apps/api db:seed:test",
+    "db:import-catalog": "bun run --cwd apps/api db:import-catalog",
+    "import:exercises": "bun run --cwd apps/api import:exercises"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^8.65.0",

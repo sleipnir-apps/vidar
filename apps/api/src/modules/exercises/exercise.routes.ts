@@ -8,6 +8,8 @@ import {
 import { AppError } from "../../lib/errors/AppError";
 import {
   createCustomExerciseRouteSchema,
+  deleteCustomExerciseRouteSchema,
+  exerciseFilterValuesRouteSchema,
   exerciseParamsSchema,
   listExercisesRouteSchema,
   similarExercisesRouteSchema,
@@ -30,6 +32,14 @@ export async function exerciseRoutes(app: FastifyInstance): Promise<void> {
         throw AppError.validation("Filtres invalides", parsed.error.issues);
       }
       return reply.send(await service.list(request.user.sub, parsed.data));
+    }
+  );
+
+  app.get(
+    "/exercises/filters",
+    { preValidation: [app.authenticate], schema: exerciseFilterValuesRouteSchema },
+    async (request, reply) => {
+      return reply.send(await service.filterValues(request.user.sub));
     }
   );
 
@@ -70,7 +80,7 @@ export async function exerciseRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete(
     "/exercises/:id",
-    { preValidation: [app.authenticate], schema: exerciseParamsSchema },
+    { preValidation: [app.authenticate], schema: deleteCustomExerciseRouteSchema },
     async (request, reply) => {
       const { id } = request.params as { id: string };
       await service.deleteCustom(request.user.sub, id);

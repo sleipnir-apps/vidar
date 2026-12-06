@@ -15,7 +15,7 @@ export default function HomeScreen() {
           Accueil
         </ThemedText>
         <ThemedText type="small" themeColor="textSecondary" style={styles.description}>
-          Utilise l’onglet Items pour tester le module CRUD.
+          Le module de démonstration CRUD a été retiré.
         </ThemedText>
       </SafeAreaView>
     </ThemedView>

@@ -30,14 +30,6 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="items"
-        options={{
-          title: "Mes Items",
-          tabBarLabel: "Items",
-          tabBarIcon: ({ color, size }) => <Ionicons name="list" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
         name="profile"
         options={{
           title: "Mon Profil",

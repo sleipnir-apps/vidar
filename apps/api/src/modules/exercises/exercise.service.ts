@@ -3,6 +3,7 @@ import type {
   CustomExerciseInput,
   ExerciseDto,
   ExerciseFilters,
+  ExerciseFilterValuesResponse,
   ExerciseListResponse,
   UpdateCustomExerciseInput,
 } from "@template/contracts";
@@ -43,6 +44,10 @@ export class ExerciseService {
         totalPages: Math.ceil(total / filters.limit),
       },
     };
+  }
+
+  async filterValues(userId: string): Promise<ExerciseFilterValuesResponse> {
+    return this.repository.findFilterValues(userId);
   }
 
   async get(userId: string, id: string): Promise<ExerciseDto> {

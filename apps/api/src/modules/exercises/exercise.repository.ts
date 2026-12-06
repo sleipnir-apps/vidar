@@ -2,6 +2,8 @@ import type { Collection, Db, Filter } from "mongodb";
 import type {
   CustomExerciseInput,
   ExerciseFilters,
+  ExerciseFilterValue,
+  ExerciseFilterValuesResponse,
   ExerciseType,
   TrackingType,
   UpdateCustomExerciseInput,
@@ -114,9 +116,6 @@ export class ExerciseRepository {
       clauses.push({ $or: [{ ownerId: null }, { ownerId: userId }] });
     }
 
-    if (!filters.includeDuplicates) {
-      clauses.push({ duplicateOf: null });
-    }
     if (filters.bodyPart) clauses.push({ bodyPart: filters.bodyPart });
     if (filters.target) clauses.push({ target: filters.target });
     if (filters.equipment) clauses.push({ equipment: filters.equipment });
@@ -137,15 +136,77 @@ export class ExerciseRepository {
       }
     }
 
-    const query: Filter<ExerciseDocument> = { $and: clauses };
+    // `total` always reports the size of the matching catalog, duplicates
+    // included, so clients can show "x exercises". Known duplicates are only
+    // hidden from the returned rows unless `includeDuplicates=true`.
+    const countQuery: Filter<ExerciseDocument> = { $and: clauses };
+    const pageQuery: Filter<ExerciseDocument> = filters.includeDuplicates
+      ? countQuery
+      : { $and: [...clauses, { duplicateOf: null }] };
     const skip = (filters.page - 1) * filters.limit;
 
     const [items, total] = await Promise.all([
-      this.col.find(query).sort(SORT).skip(skip).limit(filters.limit).toArray(),
-      this.col.countDocuments(query),
+      this.col.find(pageQuery).sort(SORT).skip(skip).limit(filters.limit).toArray(),
+      this.col.countDocuments(countQuery),
     ]);
 
     return { items, total };
+  }
+
+  /**
+   * Distinct values available for the filter screen, with usage counts.
+   * Duplicates are excluded, like the default list; both catalog and the
+   * user's custom exercises are counted.
+   */
+  async findFilterValues(userId: string): Promise<ExerciseFilterValuesResponse> {
+    const match: Filter<ExerciseDocument> = {
+      deletedAt: null,
+      duplicateOf: null,
+      $or: [{ ownerId: null }, { ownerId: userId }],
+    };
+
+    const facet = (field: string) => [
+      { $group: { _id: `$${field}`, count: { $sum: 1 } } },
+      { $match: { _id: { $ne: null } } },
+      { $sort: { _id: 1 } },
+    ];
+
+    const [result] = await this.col
+      .aggregate<Record<string, Array<{ _id: string; count: number }>>>([
+        { $match: match },
+        {
+          $facet: {
+            bodyPart: facet("bodyPart"),
+            equipment: facet("equipment"),
+            target: facet("target"),
+            type: facet("type"),
+            trackingType: facet("trackingType"),
+            muscle: [
+              {
+                $project: {
+                  muscles: { $setUnion: [["$target"], { $ifNull: ["$secondaryMuscles", []] }] },
+                },
+              },
+              { $unwind: "$muscles" },
+              { $group: { _id: "$muscles", count: { $sum: 1 } } },
+              { $sort: { _id: 1 } },
+            ],
+          },
+        },
+      ])
+      .toArray();
+
+    const values = (items: Array<{ _id: string; count: number }> = []): ExerciseFilterValue[] =>
+      items.map((item) => ({ value: item._id, count: item.count }));
+
+    return {
+      bodyPart: values(result?.bodyPart),
+      equipment: values(result?.equipment),
+      target: values(result?.target),
+      muscle: values(result?.muscle),
+      type: values(result?.type),
+      trackingType: values(result?.trackingType),
+    };
   }
 
   async findSimilarCandidates(
@@ -220,7 +281,7 @@ export function buildCustomExerciseDocument(
     equipment: normalizeEquipment(input.equipment),
     equipmentRaw: null,
     target: input.target,
-    muscleGroup: normalizeMuscleGroup(input.muscleGroup),
+    muscleGroup: normalizeMuscleGroup(input.muscleGroup ?? input.target),
     muscleGroupRaw: null,
     secondaryMuscles: normalizeSecondaryMuscles(input.secondaryMuscles),
     secondaryMusclesRaw: null,

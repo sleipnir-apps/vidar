@@ -22,6 +22,7 @@ describe("GET /export", () => {
       "routines",
       "exercise_favorites",
       "sessions",
+      "user_settings",
     ]) {
       await app.db.collection(collection).deleteMany({});
     }
@@ -45,12 +46,13 @@ describe("GET /export", () => {
         clientId: "export-test",
         operations: [
           {
-            entity: "exercise",
-            op: "upsert",
-            id: exerciseId,
+            operationId: crypto.randomUUID(),
+            entityType: "exercise",
+            entityId: exerciseId,
+            action: "create",
             updatedAt: new Date().toISOString(),
             deletedAt: null,
-            data: {
+            payload: {
               name: "Exercice export",
               type: "force",
               bodyPart: "dos",
@@ -117,6 +119,7 @@ describe("GET /export", () => {
     expect(body.routines).toEqual([]);
     expect(body.favorites).toEqual([]);
     expect(body.sessions).toEqual([]);
+    expect(body.settings).toBeNull();
   });
 
   it("returns 401 without a token", async () => {

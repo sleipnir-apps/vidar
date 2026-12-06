@@ -8,6 +8,7 @@ import type {
   SessionStatus,
   SyncEntity,
   TemplateBlock,
+  UserSettingsDto,
   WorkoutTemplateDto,
 } from "@template/contracts";
 import type { ExerciseDocument } from "../exercises/exercise.repository";
@@ -44,6 +45,11 @@ interface SessionDocument extends SyncDocument {
   performed: unknown[];
   notes: string | null;
   restEndsAt: Date | null;
+}
+
+interface SettingsDocument extends SyncDocument {
+  themeMode: UserSettingsDto["themeMode"];
+  mediaBudgetMb: number;
 }
 
 function iso(value: Date | string): string {
@@ -112,6 +118,17 @@ export function toSessionDto(document: SyncDocument): SessionDto {
   };
 }
 
+export function toSettingsDto(document: SyncDocument): UserSettingsDto {
+  const settings = document as SettingsDocument;
+  return {
+    id: settings._id,
+    themeMode: settings.themeMode,
+    mediaBudgetMb: settings.mediaBudgetMb,
+    createdAt: iso(settings.createdAt as Date),
+    updatedAt: iso(settings.updatedAt),
+  };
+}
+
 /** Client-facing payload for a stored entity. */
 export function toSyncData(
   entity: SyncEntity,
@@ -122,7 +139,8 @@ export function toSyncData(
   | WorkoutTemplateDto
   | RoutineDto
   | ExerciseFavoriteDto
-  | SessionDto {
+  | SessionDto
+  | UserSettingsDto {
   switch (entity) {
     case "exercise":
       return toExerciseDto(document as unknown as ExerciseDocument);
@@ -136,5 +154,7 @@ export function toSyncData(
       return toFavoriteDto(document);
     case "session":
       return toSessionDto(document);
+    case "settings":
+      return toSettingsDto(document);
   }
 }

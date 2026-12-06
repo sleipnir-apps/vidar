@@ -8,15 +8,65 @@ Fastify 5 + MongoDB, exécutée avec Bun. Toutes les routes sont préfixées par
 bun install
 cp apps/api/.env.exemple apps/api/.env   # puis adapter MONGO_URL, JWT_SECRET, JWT_REFRESH_SECRET
 bun run --cwd apps/api db:migrate
-bun run --cwd apps/api db:import-catalog
+bun run import:exercises                 # importe le catalogue (1 324 exercices)
 bun run --cwd apps/api dev               # ou: bun run --cwd apps/api start
 ```
 
 Le dataset est versionné dans `apps/api/dataset` (`data/exercises.fr.json`, `images/`, `videos/`).
-L'import est idempotent : le relancer ne duplique rien, n'écrase aucune correction
-manuelle (`catalog.corrections.json` + documents `locked`) et ne recopie pas les médias
-déjà présents. Les fichiers sont copiés vers `MEDIA_DIR`, servis sous `/api/v1/media/`
-avec `Cache-Control: public, immutable` (les chemins média ne changent jamais).
+L'import est idempotent : le relancer ne duplique rien (1 324 documents avant comme après),
+n'écrase aucune correction manuelle (`catalog.corrections.json` + documents `locked`) et ne
+recopie pas les médias déjà présents. Les fichiers sont copiés vers `MEDIA_DIR`, servis sous
+`/api/v1/media/` **avec authentification** (`Bearer`), `ETag` et
+`Cache-Control: public, immutable` (les chemins média ne changent jamais).
+
+### Importer le catalogue
+
+Le script existe sous plusieurs noms équivalents (racine ou `apps/api`) :
+
+```sh
+bun run import:exercises          # racine
+bun run --cwd apps/api import:exercises
+```
+
+Sortie attendue lors du premier import :
+
+```
+Catalog import (vidar-dataset-json): 1324 read, 1324 inserted, 0 updated, 0 unchanged, 0 locked; media 2648 copied, 0 skipped, 0 missing.
+```
+
+Relancé immédiatement, il doit renvoyer `1324 read, 0 inserted, 0 updated, 1324 unchanged`
+et `media 0 copied, 2648 skipped`.
+
+**Depuis Docker Compose**, le conteneur `api` importe le catalogue à chaque démarrage
+(`src/start.ts`), donc :
+
+```sh
+docker compose up -d --build
+docker compose logs -f api        # cherche "Catalog import complete"
+```
+
+Pour forcer un import ponctuel sur la base du compose, sans redémarrer l'API :
+
+```sh
+docker compose exec \
+  -e MONGO_URL='mongodb://admin:password@mongodb:27017/vidar?authSource=admin' \
+  -e DATASET_DIR=/workspace/apps/api/dataset \
+  -e MEDIA_DIR=/data/media \
+  api bun run import:exercises
+```
+
+Vérifier la base effectivement ciblée et le nombre de documents :
+
+```sh
+docker compose exec mongodb mongosh \
+  'mongodb://admin:password@localhost:27017/vidar?authSource=admin' \
+  --quiet --eval 'db.exercises.countDocuments({ ownerId: null, deletedAt: null })'
+# → 1324
+```
+
+`GET /health` expose le même compteur (`catalogExercises`) et passe en `degraded` s'il
+vaut 0 : c'est l'alerte à brancher dans le monitoring. La référence HTTP complète est
+dans `docs/API.md`, le protocole de synchronisation dans `docs/SYNC.md`.
 
 ## Production — derrière `vidar.sleipnir.ovh`
 

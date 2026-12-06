@@ -1,9 +1,5 @@
 import type { FastifyInstance } from "fastify";
 import type {
-  ExerciseSyncData,
-  ExerciseVariantSyncData,
-  RoutineSyncData,
-  SessionSyncData,
   SyncChange,
   SyncEntity,
   SyncOperation,
@@ -11,7 +7,6 @@ import type {
   SyncPullResponse,
   SyncPushInput,
   SyncPushResponse,
-  WorkoutTemplateSyncData,
 } from "@template/contracts";
 import { AppError } from "../../lib/errors/AppError";
 import { buildCustomExerciseDocument, ExerciseRepository } from "../exercises/exercise.repository";
@@ -27,9 +22,26 @@ const ENTITY_ORDER: Readonly<Record<SyncEntity, number>> = {
   routine: 3,
   exerciseFavorite: 4,
   session: 5,
+  settings: 6,
 };
 
 const CATALOG_ID_PATTERN = /^\d{4}$/;
+
+type ExerciseOperation = Extract<SyncOperation, { entityType: "exercise" }>;
+type VariantOperation = Extract<SyncOperation, { entityType: "exerciseVariant" }>;
+type TemplateOperation = Extract<SyncOperation, { entityType: "workoutTemplate" }>;
+type RoutineOperation = Extract<SyncOperation, { entityType: "routine" }>;
+type FavoriteOperation = Extract<SyncOperation, { entityType: "exerciseFavorite" }>;
+type SessionOperation = Extract<SyncOperation, { entityType: "session" }>;
+type SettingsOperation = Extract<SyncOperation, { entityType: "settings" }>;
+
+interface PushContext {
+  userId: string;
+  now: Date;
+  knownExerciseIds: Set<string>;
+  knownVariantIds: Set<string>;
+  knownTemplateIds: Set<string>;
+}
 
 export class SyncService {
   private readonly repository: SyncRepository;
@@ -59,16 +71,31 @@ export class SyncService {
       collectTemplateIds(input.operations)
     );
 
+    // Replays of an already processed operationId return the stored result
+    // instead of applying the operation a second time.
+    const previous = await this.repository.findLogResults(
+      userId,
+      input.operations.map((operation) => operation.operationId)
+    );
+
     const ordered = input.operations
       .map((operation, index) => ({ operation, index }))
       .sort(
         (a, b) =>
-          ENTITY_ORDER[a.operation.entity] - ENTITY_ORDER[b.operation.entity] || a.index - b.index
+          ENTITY_ORDER[a.operation.entityType] - ENTITY_ORDER[b.operation.entityType] ||
+          a.index - b.index
       );
 
     const results = new Array<SyncOperationResult>(input.operations.length);
+    const processed = new Map<string, SyncOperationResult>();
 
     for (const { operation, index } of ordered) {
+      const replayed = previous.get(operation.operationId) ?? processed.get(operation.operationId);
+      if (replayed) {
+        results[index] = replayed;
+        continue;
+      }
+
       const result = await this.applyOperation(operation, {
         userId,
         now,
@@ -77,17 +104,22 @@ export class SyncService {
         knownTemplateIds,
       });
       results[index] = result;
+      processed.set(operation.operationId, result);
 
       if (result.status !== "rejected") {
-        if (operation.entity === "exercise") knownExerciseIds.add(operation.id);
-        if (operation.entity === "exerciseVariant") knownVariantIds.add(operation.id);
-        if (operation.entity === "workoutTemplate") knownTemplateIds.add(operation.id);
+        if (operation.entityType === "exercise") knownExerciseIds.add(operation.entityId);
+        if (operation.entityType === "exerciseVariant") knownVariantIds.add(operation.entityId);
+        if (operation.entityType === "workoutTemplate") knownTemplateIds.add(operation.entityId);
       }
 
       await this.writeLog(userId, input.clientId, operation, result);
     }
 
-    return { results, serverTime: now.toISOString() };
+    return {
+      results,
+      cursor: encodeCursor({ serverUpdatedAt: now, id: "" }),
+      serverTime: now.toISOString(),
+    };
   }
 
   async pull(
@@ -126,29 +158,25 @@ export class SyncService {
         })
       : (cursorValue ?? null);
 
-    const changes: SyncChange[] = page.map(({ entity, document }) => ({
-      entity,
-      id: document._id,
-      data: toSyncData(entity, document),
-      serverUpdatedAt: document.serverUpdatedAt.toISOString(),
-    }));
+    const changes = emptyChanges();
+    for (const { entity, document } of page) {
+      changes[entity].push(toChange(entity, document));
+    }
 
-    return { changes, nextCursor, hasMore };
+    return { changes, nextCursor, hasMore, limit };
   }
 
   // ── operation dispatch ────────────────────────────────────────────────────
 
   private async applyOperation(
     operation: SyncOperation,
-    context: {
-      userId: string;
-      now: Date;
-      knownExerciseIds: Set<string>;
-      knownVariantIds: Set<string>;
-      knownTemplateIds: Set<string>;
-    }
+    context: PushContext
   ): Promise<SyncOperationResult> {
-    switch (operation.entity) {
+    if (isDelete(operation)) {
+      return this.applyDelete(operation, context);
+    }
+
+    switch (operation.entityType) {
       case "exercise":
         return this.applyExercise(operation, context);
       case "exerciseVariant":
@@ -161,18 +189,53 @@ export class SyncService {
         return this.applyFavorite(operation, context);
       case "session":
         return this.applySession(operation, context);
+      case "settings":
+        return this.applySettings(operation, context);
     }
   }
 
-  private async applyExercise(
-    operation: SyncOperation & { entity: "exercise"; data: ExerciseSyncData },
-    context: { userId: string; now: Date; knownExerciseIds: Set<string> }
+  private async applyDelete(
+    operation: SyncOperation,
+    context: PushContext
   ): Promise<SyncOperationResult> {
-    if (CATALOG_ID_PATTERN.test(operation.id)) {
+    if (operation.entityType === "exercise" && CATALOG_ID_PATTERN.test(operation.entityId)) {
       return rejected(operation, "Les identifiants du catalogue sont réservés.");
     }
 
-    const existing = await this.repository.findById("exercise", operation.id);
+    const existing = await this.findExisting(operation, context.userId);
+    if (existing === "forbidden") return rejected(operation, "Élément introuvable.");
+    if (existing === "catalog") {
+      return rejected(operation, "Le catalogue est en lecture seule.");
+    }
+    if (existing && isStale(operation, existing)) return stale(operation, existing);
+    if (!existing) {
+      // Nothing to tombstone: the server never saw this entity.
+      return applied(operation, context.now);
+    }
+
+    await this.repository.markDeleted(
+      operation.entityType,
+      operation.entityId,
+      new Date(operation.deletedAt ?? operation.updatedAt),
+      new Date(operation.updatedAt),
+      context.now
+    );
+    return applied(operation, context.now);
+  }
+
+  private async applyExercise(
+    operation: ExerciseOperation,
+    context: PushContext
+  ): Promise<SyncOperationResult> {
+    if (CATALOG_ID_PATTERN.test(operation.entityId)) {
+      return rejected(operation, "Les identifiants du catalogue sont réservés.");
+    }
+    if (operation.payload === null) {
+      return rejected(operation, MISSING_PAYLOAD);
+    }
+    const data = operation.payload;
+
+    const existing = await this.repository.findById("exercise", operation.entityId);
     if (existing && existing.ownerId === null) {
       return rejected(operation, "Le catalogue est en lecture seule.");
     }
@@ -184,16 +247,16 @@ export class SyncService {
     }
 
     const base = buildCustomExerciseDocument(
-      operation.id,
+      operation.entityId,
       context.userId,
-      operation.data,
-      new Date(operation.data.createdAt)
+      data,
+      new Date(data.createdAt)
     );
     const document: SyncDocument = {
       ...base,
       createdAt: existing?.createdAt ?? base.createdAt,
       updatedAt: new Date(operation.updatedAt),
-      deletedAt: operation.deletedAt ? new Date(operation.deletedAt) : null,
+      deletedAt: deletedAtOf(operation),
       serverUpdatedAt: context.now,
     };
     await this.repository.replace("exercise", document);
@@ -201,14 +264,12 @@ export class SyncService {
   }
 
   private async applyVariant(
-    operation: SyncOperation & { entity: "exerciseVariant"; data: ExerciseVariantSyncData },
-    context: {
-      userId: string;
-      now: Date;
-      knownExerciseIds: Set<string>;
-    }
+    operation: VariantOperation,
+    context: PushContext
   ): Promise<SyncOperationResult> {
-    const { data } = operation;
+    const data = operation.payload;
+    if (data === null) return rejected(operation, MISSING_PAYLOAD);
+
     if (!context.knownExerciseIds.has(data.exerciseId)) {
       return rejected(operation, "Exercice introuvable.");
     }
@@ -216,19 +277,19 @@ export class SyncService {
       return rejected(operation, "Exercice lié introuvable.");
     }
 
-    const existing = await this.findOwned("exerciseVariant", operation.id, context.userId);
+    const existing = await this.findOwned("exerciseVariant", operation.entityId, context.userId);
     if (existing === "forbidden") return rejected(operation, "Variante introuvable.");
     if (existing && isStale(operation, existing)) return stale(operation, existing);
 
     const document: SyncDocument = {
-      _id: operation.id,
+      _id: operation.entityId,
       userId: context.userId,
       exerciseId: data.exerciseId,
       linkedExerciseId: data.linkedExerciseId,
       label: data.label,
       createdAt: existing?.createdAt ?? new Date(data.createdAt),
       updatedAt: new Date(operation.updatedAt),
-      deletedAt: operation.deletedAt ? new Date(operation.deletedAt) : null,
+      deletedAt: deletedAtOf(operation),
       serverUpdatedAt: context.now,
       schemaVersion: 1,
     };
@@ -237,15 +298,12 @@ export class SyncService {
   }
 
   private async applyTemplate(
-    operation: SyncOperation & { entity: "workoutTemplate"; data: WorkoutTemplateSyncData },
-    context: {
-      userId: string;
-      now: Date;
-      knownExerciseIds: Set<string>;
-      knownVariantIds: Set<string>;
-    }
+    operation: TemplateOperation,
+    context: PushContext
   ): Promise<SyncOperationResult> {
-    const { data } = operation;
+    if (operation.payload === null) return rejected(operation, MISSING_PAYLOAD);
+    const data = operation.payload;
+
     for (const block of data.blocks) {
       for (const exercise of block.exercises) {
         if (!context.knownExerciseIds.has(exercise.exerciseId)) {
@@ -260,19 +318,19 @@ export class SyncService {
       }
     }
 
-    const existing = await this.findOwned("workoutTemplate", operation.id, context.userId);
+    const existing = await this.findOwned("workoutTemplate", operation.entityId, context.userId);
     if (existing === "forbidden") return rejected(operation, "Séance modèle introuvable.");
     if (existing && isStale(operation, existing)) return stale(operation, existing);
 
     const document: SyncDocument = {
-      _id: operation.id,
+      _id: operation.entityId,
       userId: context.userId,
       name: data.name,
       nameNormalized: normalizeText(data.name),
       blocks: data.blocks,
       createdAt: existing?.createdAt ?? new Date(data.createdAt),
       updatedAt: new Date(operation.updatedAt),
-      deletedAt: operation.deletedAt ? new Date(operation.deletedAt) : null,
+      deletedAt: deletedAtOf(operation),
       serverUpdatedAt: context.now,
       schemaVersion: 1,
     };
@@ -281,26 +339,24 @@ export class SyncService {
   }
 
   private async applyRoutine(
-    operation: SyncOperation & { entity: "routine"; data: RoutineSyncData },
-    context: {
-      userId: string;
-      now: Date;
-      knownTemplateIds: Set<string>;
-    }
+    operation: RoutineOperation,
+    context: PushContext
   ): Promise<SyncOperationResult> {
-    const { data } = operation;
+    if (operation.payload === null) return rejected(operation, MISSING_PAYLOAD);
+    const data = operation.payload;
+
     for (const templateId of data.templateIds) {
       if (!context.knownTemplateIds.has(templateId)) {
         return rejected(operation, `Séance modèle introuvable : ${templateId}.`);
       }
     }
 
-    const existing = await this.findOwned("routine", operation.id, context.userId);
+    const existing = await this.findOwned("routine", operation.entityId, context.userId);
     if (existing === "forbidden") return rejected(operation, "Boucle introuvable.");
     if (existing && isStale(operation, existing)) return stale(operation, existing);
 
     const document: SyncDocument = {
-      _id: operation.id,
+      _id: operation.entityId,
       userId: context.userId,
       name: data.name,
       nameNormalized: normalizeText(data.name),
@@ -310,7 +366,7 @@ export class SyncService {
       nextIndex: Math.min(data.nextIndex, data.templateIds.length - 1),
       createdAt: existing?.createdAt ?? new Date(data.createdAt),
       updatedAt: new Date(operation.updatedAt),
-      deletedAt: operation.deletedAt ? new Date(operation.deletedAt) : null,
+      deletedAt: deletedAtOf(operation),
       serverUpdatedAt: context.now,
       schemaVersion: 1,
     };
@@ -319,39 +375,39 @@ export class SyncService {
   }
 
   private async applyFavorite(
-    operation: SyncOperation & { entity: "exerciseFavorite" },
-    context: { userId: string; now: Date; knownExerciseIds: Set<string> }
+    operation: FavoriteOperation,
+    context: PushContext
   ): Promise<SyncOperationResult> {
-    const { data } = operation;
+    const data = operation.payload;
+    if (data === null) return rejected(operation, MISSING_PAYLOAD);
+
     if (!context.knownExerciseIds.has(data.exerciseId)) {
       return rejected(operation, "Exercice introuvable.");
     }
 
-    const existing = await this.findOwned("exerciseFavorite", operation.id, context.userId);
+    const existing = await this.findOwned("exerciseFavorite", operation.entityId, context.userId);
     if (existing === "forbidden") return rejected(operation, "Favori introuvable.");
     if (existing && isStale(operation, existing)) return stale(operation, existing);
 
-    if (!operation.deletedAt) {
-      const duplicate = await this.repository.findActiveFavorite(
-        context.userId,
-        data.exerciseId,
-        operation.id
-      );
-      if (duplicate) {
-        return {
-          ...stale(operation, duplicate),
-          message: "Un favori existe déjà pour cet exercice.",
-        };
-      }
+    const duplicate = await this.repository.findActiveFavorite(
+      context.userId,
+      data.exerciseId,
+      operation.entityId
+    );
+    if (duplicate) {
+      return {
+        ...stale(operation, duplicate),
+        reason: "Un favori existe déjà pour cet exercice.",
+      };
     }
 
     const document: SyncDocument = {
-      _id: operation.id,
+      _id: operation.entityId,
       userId: context.userId,
       exerciseId: data.exerciseId,
       createdAt: existing?.createdAt ?? new Date(data.createdAt),
       updatedAt: new Date(operation.updatedAt),
-      deletedAt: operation.deletedAt ? new Date(operation.deletedAt) : null,
+      deletedAt: deletedAtOf(operation),
       serverUpdatedAt: context.now,
       schemaVersion: 1,
     };
@@ -360,15 +416,15 @@ export class SyncService {
       await this.repository.replace("exerciseFavorite", document);
     } catch (error) {
       if (!isDuplicateKeyError(error)) throw error;
-      const duplicate = await this.repository.findActiveFavorite(
+      const active = await this.repository.findActiveFavorite(
         context.userId,
         data.exerciseId,
-        operation.id
+        operation.entityId
       );
-      if (duplicate) {
+      if (active) {
         return {
-          ...stale(operation, duplicate),
-          message: "Un favori existe déjà pour cet exercice.",
+          ...stale(operation, active),
+          reason: "Un favori existe déjà pour cet exercice.",
         };
       }
       throw error;
@@ -378,16 +434,18 @@ export class SyncService {
   }
 
   private async applySession(
-    operation: SyncOperation & { entity: "session"; data: SessionSyncData },
-    context: { userId: string; now: Date }
+    operation: SessionOperation,
+    context: PushContext
   ): Promise<SyncOperationResult> {
-    const { data } = operation;
-    const existing = await this.findOwned("session", operation.id, context.userId);
+    if (operation.payload === null) return rejected(operation, MISSING_PAYLOAD);
+    const data = operation.payload;
+
+    const existing = await this.findOwned("session", operation.entityId, context.userId);
     if (existing === "forbidden") return rejected(operation, "Séance introuvable.");
     if (existing && isStale(operation, existing)) return stale(operation, existing);
 
     const document: SyncDocument = {
-      _id: operation.id,
+      _id: operation.entityId,
       userId: context.userId,
       templateId: data.templateId,
       routineId: data.routineId,
@@ -401,7 +459,7 @@ export class SyncService {
       restEndsAt: data.restEndsAt ? new Date(data.restEndsAt) : null,
       createdAt: existing?.createdAt ?? new Date(data.createdAt),
       updatedAt: new Date(operation.updatedAt),
-      deletedAt: operation.deletedAt ? new Date(operation.deletedAt) : null,
+      deletedAt: deletedAtOf(operation),
       serverUpdatedAt: context.now,
       schemaVersion: 1,
     };
@@ -409,7 +467,57 @@ export class SyncService {
     return applied(operation, context.now);
   }
 
+  private async applySettings(
+    operation: SettingsOperation,
+    context: PushContext
+  ): Promise<SyncOperationResult> {
+    if (operation.payload === null) return rejected(operation, MISSING_PAYLOAD);
+    const data = operation.payload;
+
+    // Settings are one per user: another device must pull and update that row
+    // instead of creating a second one under its own UUID.
+    const other = await this.repository.findSettingsForUser(context.userId, operation.entityId);
+    if (other) {
+      return rejected(
+        operation,
+        `Des réglages existent déjà (${other._id}) : mettez à jour cet identifiant.`
+      );
+    }
+
+    const existing = await this.findOwned("settings", operation.entityId, context.userId);
+    if (existing === "forbidden") return rejected(operation, "Réglages introuvables.");
+    if (existing && isStale(operation, existing)) return stale(operation, existing);
+
+    const document: SyncDocument = {
+      _id: operation.entityId,
+      userId: context.userId,
+      themeMode: data.themeMode,
+      mediaBudgetMb: data.mediaBudgetMb,
+      createdAt: existing?.createdAt ?? new Date(data.createdAt),
+      updatedAt: new Date(operation.updatedAt),
+      deletedAt: deletedAtOf(operation),
+      serverUpdatedAt: context.now,
+      schemaVersion: 1,
+    };
+    await this.repository.replace("settings", document);
+    return applied(operation, context.now);
+  }
+
   // ── helpers ───────────────────────────────────────────────────────────────
+
+  private async findExisting(
+    operation: SyncOperation,
+    userId: string
+  ): Promise<SyncDocument | null | "forbidden" | "catalog"> {
+    if (operation.entityType === "exercise") {
+      const existing = await this.repository.findById("exercise", operation.entityId);
+      if (!existing) return null;
+      if (existing.ownerId === null) return "catalog";
+      if (existing.ownerId !== userId) return "forbidden";
+      return existing;
+    }
+    return this.findOwned(operation.entityType, operation.entityId, userId);
+  }
 
   private async findOwned(
     entity: SyncEntity,
@@ -428,17 +536,18 @@ export class SyncService {
   ): Promise<Set<string>> {
     const ids = new Set<string>();
     for (const operation of operations) {
-      if (operation.entity === "exerciseVariant") {
-        ids.add(operation.data.exerciseId);
-        if (operation.data.linkedExerciseId) ids.add(operation.data.linkedExerciseId);
-      } else if (operation.entity === "workoutTemplate") {
-        for (const block of operation.data.blocks) {
+      if (!operation.payload) continue;
+      if (operation.entityType === "exerciseVariant") {
+        ids.add(operation.payload.exerciseId);
+        if (operation.payload.linkedExerciseId) ids.add(operation.payload.linkedExerciseId);
+      } else if (operation.entityType === "workoutTemplate") {
+        for (const block of operation.payload.blocks) {
           for (const exercise of block.exercises) {
             ids.add(exercise.exerciseId);
           }
         }
-      } else if (operation.entity === "exerciseFavorite") {
-        ids.add(operation.data.exerciseId);
+      } else if (operation.entityType === "exerciseFavorite") {
+        ids.add(operation.payload.exerciseId);
       }
     }
     return this.exercises.findAccessibleByIds([...ids], userId);
@@ -463,30 +572,52 @@ export class SyncService {
       await this.repository.log({
         userId,
         clientId,
-        entity: operation.entity,
-        entityId: operation.id,
+        operationId: operation.operationId,
+        entity: operation.entityType,
+        entityId: operation.entityId,
         status: result.status,
-        message: result.message,
+        message: result.reason,
         incomingUpdatedAt: new Date(operation.updatedAt),
         serverUpdatedAt: result.serverUpdatedAt ? new Date(result.serverUpdatedAt) : undefined,
+        result,
       });
     } catch (error) {
       this.app.log.warn(
-        { err: error, entity: operation.entity, id: operation.id },
+        { err: error, entity: operation.entityType, id: operation.entityId },
         "Failed to write sync log"
       );
     }
   }
 }
 
+function emptyChanges(): SyncPullResponse["changes"] {
+  return {
+    exercise: [],
+    exerciseVariant: [],
+    workoutTemplate: [],
+    routine: [],
+    exerciseFavorite: [],
+    session: [],
+    settings: [],
+  };
+}
+
+function toChange(entity: SyncEntity, document: SyncDocument): SyncChange {
+  return {
+    id: document._id,
+    data: toSyncData(entity, document),
+    deletedAt: document.deletedAt?.toISOString() ?? null,
+    serverUpdatedAt: document.serverUpdatedAt.toISOString(),
+  };
+}
+
 function collectVariantIds(operations: SyncOperation[]): string[] {
   const ids = new Set<string>();
   for (const operation of operations) {
-    if (operation.entity === "workoutTemplate") {
-      for (const block of operation.data.blocks) {
-        for (const exercise of block.exercises) {
-          if (exercise.fallbackVariantId) ids.add(exercise.fallbackVariantId);
-        }
+    if (operation.entityType !== "workoutTemplate" || !operation.payload) continue;
+    for (const block of operation.payload.blocks) {
+      for (const exercise of block.exercises) {
+        if (exercise.fallbackVariantId) ids.add(exercise.fallbackVariantId);
       }
     }
   }
@@ -496,12 +627,24 @@ function collectVariantIds(operations: SyncOperation[]): string[] {
 function collectTemplateIds(operations: SyncOperation[]): string[] {
   const ids = new Set<string>();
   for (const operation of operations) {
-    if (operation.entity === "routine") {
-      for (const templateId of operation.data.templateIds) ids.add(templateId);
-    }
+    if (operation.entityType !== "routine" || !operation.payload) continue;
+    for (const templateId of operation.payload.templateIds) ids.add(templateId);
   }
   return [...ids];
 }
+
+function isDelete(operation: SyncOperation): boolean {
+  return operation.action === "delete" || operation.deletedAt !== null;
+}
+
+function deletedAtOf(operation: SyncOperation): Date | null {
+  if (operation.action === "delete") {
+    return new Date(operation.deletedAt ?? operation.updatedAt);
+  }
+  return operation.deletedAt ? new Date(operation.deletedAt) : null;
+}
+
+const MISSING_PAYLOAD = "Payload manquant pour une opération de création ou de mise à jour.";
 
 function isStale(operation: SyncOperation, existing: SyncDocument): boolean {
   return new Date(operation.updatedAt).getTime() <= new Date(existing.updatedAt).getTime();
@@ -509,8 +652,9 @@ function isStale(operation: SyncOperation, existing: SyncDocument): boolean {
 
 function applied(operation: SyncOperation, now: Date): SyncOperationResult {
   return {
-    entity: operation.entity,
-    id: operation.id,
+    operationId: operation.operationId,
+    entityType: operation.entityType,
+    entityId: operation.entityId,
     status: "applied",
     serverUpdatedAt: now.toISOString(),
   };
@@ -518,16 +662,23 @@ function applied(operation: SyncOperation, now: Date): SyncOperationResult {
 
 function stale(operation: SyncOperation, existing: SyncDocument): SyncOperationResult {
   return {
-    entity: operation.entity,
-    id: operation.id,
+    operationId: operation.operationId,
+    entityType: operation.entityType,
+    entityId: operation.entityId,
     status: "stale",
     serverUpdatedAt: existing.serverUpdatedAt.toISOString(),
-    current: toSyncData(operation.entity, existing),
+    current: toSyncData(operation.entityType, existing),
   };
 }
 
-function rejected(operation: SyncOperation, message: string): SyncOperationResult {
-  return { entity: operation.entity, id: operation.id, status: "rejected", message };
+function rejected(operation: SyncOperation, reason: string): SyncOperationResult {
+  return {
+    operationId: operation.operationId,
+    entityType: operation.entityType,
+    entityId: operation.entityId,
+    status: "rejected",
+    reason,
+  };
 }
 
 function isDuplicateKeyError(error: unknown): boolean {

@@ -19,41 +19,67 @@ function newId(): string {
   return crypto.randomUUID();
 }
 
+interface OperationOptions {
+  operationId?: string;
+  action?: "create" | "update" | "delete";
+  deletedAt?: string | null;
+}
+
+function operation(
+  entityType: SyncOperation["entityType"],
+  entityId: string,
+  payload: unknown,
+  updatedAt: string,
+  options: OperationOptions = {}
+): SyncOperation {
+  return {
+    operationId: options.operationId ?? newId(),
+    entityType,
+    entityId,
+    action: options.action ?? "create",
+    updatedAt,
+    deletedAt: options.deletedAt ?? null,
+    payload,
+  } as SyncOperation;
+}
+
 function exerciseOperation(
   id: string,
   updatedAt: string,
-  overrides: { name?: string; deletedAt?: string | null } = {}
+  overrides: {
+    name?: string;
+    deletedAt?: string | null;
+    action?: "create" | "update" | "delete";
+  } = {}
 ): SyncOperation {
-  return {
-    entity: "exercise",
-    op: "upsert",
+  return operation(
+    "exercise",
     id,
+    overrides.action === "delete"
+      ? null
+      : {
+          name: overrides.name ?? "Exercice perso",
+          type: "force",
+          bodyPart: "poitrine",
+          equipment: "haltère",
+          target: "Pectoraux",
+          muscleGroup: "Pectoraux",
+          secondaryMuscles: [],
+          instructions: "",
+          instructionSteps: [],
+          trackingType: "weight_reps",
+          createdAt: iso(-60_000),
+        },
     updatedAt,
-    deletedAt: overrides.deletedAt ?? null,
-    data: {
-      name: overrides.name ?? "Exercice perso",
-      type: "force",
-      bodyPart: "poitrine",
-      equipment: "haltère",
-      target: "Pectoraux",
-      muscleGroup: "Pectoraux",
-      secondaryMuscles: [],
-      instructions: "",
-      instructionSteps: [],
-      trackingType: "weight_reps",
-      createdAt: iso(-60_000),
-    },
-  };
+    { deletedAt: overrides.deletedAt, action: overrides.action }
+  );
 }
 
 function templateOperation(id: string, updatedAt: string, exerciseId: string): SyncOperation {
-  return {
-    entity: "workoutTemplate",
-    op: "upsert",
+  return operation(
+    "workoutTemplate",
     id,
-    updatedAt,
-    deletedAt: null,
-    data: {
+    {
       name: "Séance A",
       blocks: [
         {
@@ -80,17 +106,15 @@ function templateOperation(id: string, updatedAt: string, exerciseId: string): S
       ],
       createdAt: iso(-60_000),
     },
-  };
+    updatedAt
+  );
 }
 
 function routineOperation(id: string, updatedAt: string, templateId: string): SyncOperation {
-  return {
-    entity: "routine",
-    op: "upsert",
+  return operation(
+    "routine",
     id,
-    updatedAt,
-    deletedAt: null,
-    data: {
+    {
       name: "Boucle A",
       status: "active",
       isCyclic: false,
@@ -98,46 +122,150 @@ function routineOperation(id: string, updatedAt: string, templateId: string): Sy
       nextIndex: 0,
       createdAt: iso(-60_000),
     },
-  };
+    updatedAt
+  );
 }
 
 function favoriteOperation(
   id: string,
   updatedAt: string,
   exerciseId: string,
-  deletedAt: string | null = null
+  deletedAt: string | null = null,
+  action: "create" | "update" | "delete" = "create"
 ): SyncOperation {
-  return {
-    entity: "exerciseFavorite",
-    op: "upsert",
+  return operation(
+    "exerciseFavorite",
     id,
+    action === "delete" ? null : { exerciseId, createdAt: iso(-60_000) },
     updatedAt,
-    deletedAt,
-    data: { exerciseId, createdAt: iso(-60_000) },
-  };
+    { deletedAt, action }
+  );
 }
 
-function sessionOperation(id: string, updatedAt: string): SyncOperation {
-  return {
-    entity: "session",
-    op: "upsert",
+function sessionOperation(
+  id: string,
+  updatedAt: string,
+  options: { status?: "in_progress" | "completed" | "ended_early"; finishedAt?: string | null } = {}
+): SyncOperation {
+  const status = options.status ?? "completed";
+  return operation(
+    "session",
     id,
-    updatedAt,
-    deletedAt: null,
-    data: {
+    {
       templateId: null,
       routineId: null,
-      status: "completed",
+      status,
       startedAt: iso(-120_000),
-      finishedAt: iso(-60_000),
+      finishedAt: status === "in_progress" ? null : (options.finishedAt ?? iso(-60_000)),
       countedInRoutine: false,
       snapshot: { templateId: null, name: "Séance libre", blocks: [] },
       performed: [],
       notes: null,
-      restEndsAt: null,
+      restEndsAt: status === "in_progress" ? iso(60_000) : null,
       createdAt: iso(-120_000),
     },
-  };
+    updatedAt
+  );
+}
+
+function fullSessionOperation(id: string, updatedAt: string): SyncOperation {
+  return operation(
+    "session",
+    id,
+    {
+      templateId: null,
+      routineId: null,
+      status: "completed",
+      startedAt: "2026-12-06T09:00:00.000Z",
+      finishedAt: "2026-12-06T10:00:00.000Z",
+      countedInRoutine: true,
+      snapshot: {
+        templateId: null,
+        name: "Séance du matin",
+        blocks: [
+          {
+            id: "block-1",
+            kind: "single",
+            rounds: 1,
+            exercises: [
+              {
+                id: "template-exercise-1",
+                exerciseId: "0001",
+                note: null,
+                restSec: 90,
+                fallbackVariantId: null,
+                sets: [
+                  {
+                    id: "set-1",
+                    kind: "work",
+                    target: { reps: 10, weightKg: 40, durationSec: null, distanceM: null },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      performed: [
+        {
+          blockId: "block-1",
+          blockIndex: 0,
+          exerciseId: "0001",
+          exerciseName: "Développé couché",
+          position: 0,
+          variantId: null,
+          note: "Bonne sensation",
+          sets: [
+            {
+              id: "performed-set-1",
+              kind: "work",
+              segments: [
+                { variantId: null, reps: 10, weightKg: 40, durationSec: null, distanceM: null },
+                { variantId: null, reps: 8, weightKg: 30, durationSec: null, distanceM: null },
+              ],
+              feeling: 4,
+              rpe: 8,
+              completedAt: "2026-12-06T09:10:00.000Z",
+            },
+          ],
+        },
+      ],
+      notes: "Séance complète",
+      restEndsAt: null,
+      createdAt: "2026-12-06T09:00:00.000Z",
+    },
+    updatedAt
+  );
+}
+
+function settingsOperation(
+  id: string,
+  updatedAt: string,
+  overrides: { themeMode?: "system" | "light" | "dark"; mediaBudgetMb?: number } = {}
+): SyncOperation {
+  return operation(
+    "settings",
+    id,
+    {
+      themeMode: overrides.themeMode ?? "dark",
+      mediaBudgetMb: overrides.mediaBudgetMb ?? 2048,
+      createdAt: iso(-60_000),
+    },
+    updatedAt
+  );
+}
+
+interface Change {
+  id: string;
+  data: Record<string, unknown>;
+  deletedAt: string | null;
+  serverUpdatedAt: string;
+}
+
+function flatten(changes: Record<string, Change[]>): Array<Change & { entity: string }> {
+  return Object.entries(changes).flatMap(([entity, list]) =>
+    list.map((change) => ({ ...change, entity }))
+  );
 }
 
 describe("Sync routes", () => {
@@ -159,6 +287,7 @@ describe("Sync routes", () => {
       "routines",
       "exercise_favorites",
       "sessions",
+      "user_settings",
       "sync_log",
     ]) {
       await app.db.collection(collection).deleteMany({});
@@ -209,12 +338,12 @@ describe("Sync routes", () => {
     await app.close();
   });
 
-  const push = (operations: SyncOperation[], token = accessToken) =>
+  const push = (operations: SyncOperation[], token = accessToken, clientId = "test-device") =>
     app.inject({
       method: "POST",
       url: `${API_PREFIX}/sync/push`,
       headers: { Authorization: `Bearer ${token}` },
-      payload: { clientId: "test-device", operations },
+      payload: { clientId, operations },
     });
 
   const pull = (cursor?: string, limit?: number, token = accessToken) => {
@@ -229,16 +358,33 @@ describe("Sync routes", () => {
     });
   };
 
-  it("applies an operation then reports a replay as stale without duplicating", async () => {
+  it("applies an operation then replays it from the same operationId without duplicating", async () => {
+    const id = newId();
+    const updatedAt = iso();
+    const operationId = newId();
+    const op = exerciseOperation(id, updatedAt);
+    op.operationId = operationId;
+
+    const first = await push([op]);
+    expect(first.statusCode).toBe(200);
+    expect(first.json().results[0]).toMatchObject({ status: "applied", operationId, entityId: id });
+    expect(first.json().cursor).toBeString();
+
+    const replay = await push([op]);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json().results[0].status).toBe("applied");
+    expect(await app.db.collection<StoredExercise>("exercises").countDocuments({ _id: id })).toBe(
+      1
+    );
+  });
+
+  it("reports a new operation on the same entity as stale when its timestamp is not newer", async () => {
     const id = newId();
     const updatedAt = iso();
 
-    const first = await push([exerciseOperation(id, updatedAt)]);
-    expect(first.statusCode).toBe(200);
-    expect(first.json().results[0].status).toBe("applied");
+    await push([exerciseOperation(id, updatedAt)]);
 
     const replay = await push([exerciseOperation(id, updatedAt)]);
-    expect(replay.statusCode).toBe(200);
     const result = replay.json().results[0];
     expect(result.status).toBe("stale");
     expect(result.current.id).toBe(id);
@@ -253,7 +399,9 @@ describe("Sync routes", () => {
 
     await push([exerciseOperation(id, newer, { name: "Version serveur" })]);
 
-    const res = await push([exerciseOperation(id, iso(-10_000), { name: "Version ancienne" })]);
+    const res = await push([
+      exerciseOperation(id, iso(-10_000), { name: "Version ancienne", action: "update" }),
+    ]);
     expect(res.json().results[0].status).toBe("stale");
 
     const stored = await app.db.collection<StoredExercise>("exercises").findOne({ _id: id });
@@ -264,7 +412,7 @@ describe("Sync routes", () => {
     const id = newId();
 
     await push([exerciseOperation(id, iso(-10_000), { name: "Avant" })]);
-    const res = await push([exerciseOperation(id, iso(), { name: "Après" })]);
+    const res = await push([exerciseOperation(id, iso(), { name: "Après", action: "update" })]);
 
     expect(res.json().results[0].status).toBe("applied");
     const stored = await app.db.collection<StoredExercise>("exercises").findOne({ _id: id });
@@ -274,12 +422,13 @@ describe("Sync routes", () => {
   it("rejects catalog ids and exercises owned by another user", async () => {
     const catalog = await push([exerciseOperation("0001", iso())]);
     expect(catalog.json().results[0].status).toBe("rejected");
+    expect(catalog.json().results[0].reason).toContain("catalogue");
 
     const id = newId();
     await push([exerciseOperation(id, iso())]);
 
     const foreign = await push(
-      [exerciseOperation(id, iso(10_000), { name: "Vol" })],
+      [exerciseOperation(id, iso(10_000), { name: "Vol", action: "update" })],
       otherAccessToken
     );
     expect(foreign.json().results[0].status).toBe("rejected");
@@ -323,21 +472,40 @@ describe("Sync routes", () => {
 
     const second = await push([favoriteOperation(newId(), iso(1000), "0001")]);
     expect(second.json().results[0].status).toBe("stale");
+    expect(second.json().results[0].reason).toContain("favori");
     expect(await app.db.collection("exercise_favorites").countDocuments()).toBe(1);
   });
 
   it("accepts a second favorite once the first is deleted", async () => {
     const firstId = newId();
     await push([favoriteOperation(firstId, iso(-10_000), "0001")]);
-    await push([favoriteOperation(firstId, iso(-5_000), "0001", iso(-5_000))]);
+    await push([favoriteOperation(firstId, iso(-5_000), "0001", iso(-5_000), "delete")]);
 
     const second = await push([favoriteOperation(newId(), iso(), "0001")]);
     expect(second.json().results[0].status).toBe("applied");
   });
 
+  it("tombstones a deleted custom exercise", async () => {
+    const id = newId();
+    await push([exerciseOperation(id, iso(-10_000))]);
+
+    const deletion = await push([
+      exerciseOperation(id, iso(), { action: "delete", deletedAt: iso() }),
+    ]);
+    expect(deletion.json().results[0].status).toBe("applied");
+
+    const stored = await app.db.collection<StoredExercise>("exercises").findOne({ _id: id });
+    expect(stored?.deletedAt).toBeInstanceOf(Date);
+
+    const res = await pull(undefined, 100);
+    const change = flatten(res.json().changes).find((item) => item.id === id);
+    expect(change?.deletedAt).toBeString();
+  });
+
   it("applies sessions and writes an audit log", async () => {
     const id = newId();
-    const res = await push([sessionOperation(id, iso())]);
+    const op = sessionOperation(id, iso());
+    const res = await push([op]);
 
     expect(res.json().results[0].status).toBe("applied");
     expect(await app.db.collection<{ _id: string }>("sessions").countDocuments({ _id: id })).toBe(
@@ -346,8 +514,74 @@ describe("Sync routes", () => {
 
     const log = await app.db
       .collection("sync_log")
-      .findOne({ userId, entityId: id, status: "applied" });
+      .findOne({ userId, entityId: id, status: "applied", operationId: op.operationId });
     expect(log).not.toBeNull();
+  });
+
+  it("keeps an in-progress session for resume and pulls it back", async () => {
+    const id = newId();
+    await push([sessionOperation(id, iso(), { status: "in_progress" })]);
+
+    const res = await pull(undefined, 100);
+    const change = flatten(res.json().changes).find((item) => item.id === id);
+    expect(change?.entity).toBe("session");
+    expect(change?.data.status).toBe("in_progress");
+    expect(change?.data.finishedAt).toBeNull();
+    expect(change?.data.restEndsAt).toBeString();
+  });
+
+  it("syncs settings once per user", async () => {
+    const firstId = newId();
+    const applied = await push([settingsOperation(firstId, iso(-10_000))]);
+    expect(applied.json().results[0].status).toBe("applied");
+
+    const second = await push([settingsOperation(newId(), iso(), { themeMode: "light" })]);
+    expect(second.json().results[0].status).toBe("rejected");
+    expect(second.json().results[0].reason).toContain(firstId);
+
+    const update = await push([
+      settingsOperation(firstId, iso(), { themeMode: "light", mediaBudgetMb: 4096 }),
+    ]);
+    expect(update.json().results[0].status).toBe("applied");
+
+    await app.db.collection<StoredExercise>("exercises").deleteMany({ ownerId: null });
+    const res = await pull(undefined, 100);
+    const settings = res.json().changes.settings;
+    expect(settings).toHaveLength(1);
+    expect(settings[0].data).toMatchObject({ themeMode: "light", mediaBudgetMb: 4096 });
+  });
+
+  it("pushes a complete performed session and pulls it unchanged from a second client", async () => {
+    const sessionId = newId();
+    const op = fullSessionOperation(sessionId, iso());
+
+    const pushed = await push([op], accessToken, "client-a");
+    expect(pushed.json().results[0].status).toBe("applied");
+
+    // Second client: same user, fresh cursor.
+    const pulled = await pull(undefined, 100, accessToken);
+    const session = pulled.json().changes.session.find((change: Change) => change.id === sessionId);
+    expect(session).toBeDefined();
+    expect(session.data.status).toBe("completed");
+    expect(session.data.countedInRoutine).toBe(true);
+    expect(session.data.snapshot.name).toBe("Séance du matin");
+    expect(session.data.performed).toHaveLength(1);
+    expect(session.data.performed[0].sets[0].segments).toHaveLength(2);
+    expect(session.data.notes).toBe("Séance complète");
+
+    // Replaying the same push duplicates nothing and does not create a new version.
+    const before = await app.db
+      .collection<{ _id: string; serverUpdatedAt: Date }>("sessions")
+      .findOne({ _id: sessionId });
+    const replay = await push([op], accessToken, "client-a");
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json().results[0].status).toBe("applied");
+
+    expect(await app.db.collection("sessions").countDocuments()).toBe(1);
+    const after = await app.db
+      .collection<{ _id: string; serverUpdatedAt: Date }>("sessions")
+      .findOne({ _id: sessionId });
+    expect(after?.serverUpdatedAt.toISOString()).toBe(before?.serverUpdatedAt.toISOString());
   });
 
   it("returns 400 for an invalid operation batch", async () => {
@@ -360,7 +594,7 @@ describe("Sync routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it("pulls changes page by page, including tombstones", async () => {
+  it("pulls changes grouped by entity, page by page, including tombstones", async () => {
     const exerciseId = newId();
     const favoriteId = newId();
     const sessionId = newId();
@@ -370,7 +604,7 @@ describe("Sync routes", () => {
       favoriteOperation(favoriteId, iso(-2000), "0001"),
       sessionOperation(sessionId, iso(-1000)),
     ]);
-    await push([favoriteOperation(favoriteId, iso(), "0001", iso())]);
+    await push([favoriteOperation(favoriteId, iso(), "0001", iso(), "delete")]);
 
     // The catalog is shared by every user; drop it so the assertions only see
     // the freshly synced user entities.
@@ -379,21 +613,34 @@ describe("Sync routes", () => {
     const first = await pull(undefined, 2);
     expect(first.statusCode).toBe(200);
     const firstBody = first.json();
-    expect(firstBody.changes).toHaveLength(2);
+    expect(Object.keys(firstBody.changes).sort()).toEqual(
+      [
+        "exercise",
+        "exerciseFavorite",
+        "exerciseVariant",
+        "routine",
+        "session",
+        "settings",
+        "workoutTemplate",
+      ].sort()
+    );
+    expect(flatten(firstBody.changes)).toHaveLength(2);
     expect(firstBody.hasMore).toBe(true);
+    expect(firstBody.limit).toBe(2);
     expect(firstBody.nextCursor).toBeString();
 
     const second = await pull(firstBody.nextCursor, 2);
     const secondBody = second.json();
-    expect(secondBody.changes).toHaveLength(1);
+    expect(flatten(secondBody.changes)).toHaveLength(1);
     expect(secondBody.hasMore).toBe(false);
 
     const third = await pull(secondBody.nextCursor, 2);
-    expect(third.json().changes).toHaveLength(0);
+    expect(flatten(third.json().changes)).toHaveLength(0);
 
-    const all = [...firstBody.changes, ...secondBody.changes];
-    const entities = new Set(all.map((change: { entity: string }) => change.entity));
-    expect(entities).toEqual(new Set(["exercise", "exerciseFavorite", "session"]));
+    const all = [...flatten(firstBody.changes), ...flatten(secondBody.changes)];
+    expect(new Set(all.map((change) => change.entity))).toEqual(
+      new Set(["exercise", "exerciseFavorite", "session"])
+    );
   });
 
   it("does not leak another user's changes", async () => {
@@ -401,11 +648,31 @@ describe("Sync routes", () => {
     await app.db.collection<StoredExercise>("exercises").deleteMany({ ownerId: null });
 
     const res = await pull(undefined, 100, otherAccessToken);
-    expect(res.json().changes).toHaveLength(0);
+    expect(flatten(res.json().changes)).toHaveLength(0);
   });
 
   it("returns 400 for an invalid cursor", async () => {
     const res = await pull("not-a-cursor");
     expect(res.statusCode).toBe(400);
+  });
+
+  it("accepts the push cursor and resumes strictly after the pushed batch", async () => {
+    const first = await push([exerciseOperation(newId(), iso())]);
+    const cursor = first.json().cursor as string;
+
+    const empty = await pull(cursor, 100);
+    expect(empty.statusCode).toBe(200);
+    expect(flatten(empty.json().changes)).toHaveLength(0);
+    expect(empty.json().nextCursor).toBe(cursor);
+
+    await Bun.sleep(5);
+    const nextId = newId();
+    await push([favoriteOperation(nextId, iso(), "0001")]);
+
+    const resumed = await pull(cursor, 100);
+    expect(resumed.statusCode).toBe(200);
+    const changes = flatten(resumed.json().changes);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ entity: "exerciseFavorite", id: nextId });
   });
 });

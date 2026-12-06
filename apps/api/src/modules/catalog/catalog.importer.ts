@@ -25,6 +25,8 @@ export interface ImportCatalogOptions {
   corrections?: Record<string, CatalogCorrection>;
   logger?: CatalogLogger;
   now?: Date;
+  /** Tests and lightweight environments can skip the media copy. */
+  skipMedia?: boolean;
 }
 
 export interface ImportCatalogResult {
@@ -113,7 +115,9 @@ export async function importCatalog(
     await repository.bulkUpsert(documents);
   }
 
-  const media = await copyMedia(rawExercises, datasetDir, mediaDir, logger);
+  const media = options.skipMedia
+    ? { copied: 0, skipped: 0, missing: 0 }
+    : await copyMedia(rawExercises, datasetDir, mediaDir, logger);
 
   const checksum = computeChecksum(normalized);
   await repository.setMeta({

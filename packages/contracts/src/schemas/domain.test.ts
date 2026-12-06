@@ -180,11 +180,12 @@ describe("SyncPushInputSchema", () => {
       clientId: "device-1",
       operations: [
         {
-          entity: "exerciseFavorite",
-          op: "upsert",
-          id: "favorite-1",
+          operationId: "op-1",
+          entityType: "exerciseFavorite",
+          entityId: "favorite-1",
+          action: "create",
           updatedAt: "2025-01-01T10:00:00.000Z",
-          data: { exerciseId: "0001", createdAt: "2025-01-01T09:00:00.000Z" },
+          payload: { exerciseId: "0001", createdAt: "2025-01-01T09:00:00.000Z" },
         },
       ],
     });
@@ -201,11 +202,12 @@ describe("SyncPushInputSchema", () => {
         clientId: "device-1",
         operations: [
           {
-            entity: "unknown",
-            op: "upsert",
-            id: "x",
+            operationId: "op-2",
+            entityType: "unknown",
+            entityId: "x",
+            action: "update",
             updatedAt: "2025-01-01T10:00:00.000Z",
-            data: {},
+            payload: {},
           },
         ],
       }).success

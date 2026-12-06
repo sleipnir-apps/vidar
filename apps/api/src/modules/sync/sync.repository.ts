@@ -1,5 +1,5 @@
 import type { Collection, Db, Filter } from "mongodb";
-import type { SyncEntity, SyncOperationStatus } from "@template/contracts";
+import type { SyncEntity, SyncOperationResult, SyncOperationStatus } from "@template/contracts";
 import { env } from "../../config/env";
 
 /** Shape shared by every synced document. Entity-specific fields are added on top. */
@@ -22,6 +22,7 @@ export const SYNC_COLLECTIONS: Readonly<Record<SyncEntity, string>> = {
   routine: "routines",
   exerciseFavorite: "exercise_favorites",
   session: "sessions",
+  settings: "user_settings",
 };
 
 export interface SyncCursor {
@@ -32,12 +33,15 @@ export interface SyncCursor {
 export interface SyncLogEntry {
   userId: string;
   clientId: string;
+  operationId: string;
   entity: SyncEntity;
   entityId: string;
   status: SyncOperationStatus;
   message?: string;
   incomingUpdatedAt?: Date;
   serverUpdatedAt?: Date;
+  /** Stored so that replaying an operationId returns the original result. */
+  result: SyncOperationResult;
 }
 
 /** All Mongo access for the sync and export domains. */
@@ -82,8 +86,15 @@ export class SyncRepository {
     await sessions.createIndex({ userId: 1, startedAt: -1 });
     await sessions.createIndex({ userId: 1, status: 1 });
 
+    const settings = this.collection("settings");
+    await settings.createIndex({ userId: 1, serverUpdatedAt: 1, _id: 1 });
+
     const log = this.db.collection("sync_log");
     await log.createIndex({ userId: 1, createdAt: -1 });
+    await log.createIndex(
+      { userId: 1, operationId: 1 },
+      { unique: true, partialFilterExpression: { operationId: { $type: "string" } } }
+    );
     await log.createIndex(
       { createdAt: 1 },
       { expireAfterSeconds: env.SYNC_LOG_TTL_DAYS * 24 * 60 * 60 }
@@ -105,6 +116,27 @@ export class SyncRepository {
     await this.collection(entity).replaceOne({ _id: document._id }, document, { upsert: true });
   }
 
+  /** Soft delete: keeps the stored fields so the tombstone still pulls. */
+  async markDeleted(
+    entity: SyncEntity,
+    id: string,
+    deletedAt: Date,
+    updatedAt: Date,
+    now: Date
+  ): Promise<void> {
+    await this.collection(entity).updateOne(
+      { _id: id },
+      { $set: { deletedAt, updatedAt, serverUpdatedAt: now } }
+    );
+  }
+
+  /** Settings are unique per user; returns the live row under another id, if any. */
+  async findSettingsForUser(userId: string, excludeId?: string): Promise<SyncDocument | null> {
+    const filter: Filter<SyncDocument> = { userId, deletedAt: null };
+    if (excludeId) filter._id = { $ne: excludeId };
+    return this.collection("settings").findOne(filter);
+  }
+
   /** An active favorite for the same exercise must not exist twice. */
   async findActiveFavorite(
     userId: string,
@@ -124,12 +156,18 @@ export class SyncRepository {
   ): Promise<SyncDocument[]> {
     const clauses: Filter<SyncDocument>[] = [this.scope(entity, userId)];
     if (cursor) {
-      clauses.push({
-        $or: [
-          { serverUpdatedAt: { $gt: cursor.serverUpdatedAt } },
-          { serverUpdatedAt: cursor.serverUpdatedAt, _id: { $gt: cursor.id } },
-        ],
-      });
+      // An empty id comes from a push cursor: it must exclude everything
+      // written at or before that timestamp, including the push's own batch.
+      clauses.push(
+        cursor.id === ""
+          ? { serverUpdatedAt: { $gt: cursor.serverUpdatedAt } }
+          : {
+              $or: [
+                { serverUpdatedAt: { $gt: cursor.serverUpdatedAt } },
+                { serverUpdatedAt: cursor.serverUpdatedAt, _id: { $gt: cursor.id } },
+              ],
+            }
+      );
     }
 
     return this.collection(entity)
@@ -146,10 +184,35 @@ export class SyncRepository {
   }
 
   async log(entry: SyncLogEntry): Promise<void> {
-    await this.db.collection("sync_log").insertOne({
-      ...entry,
-      createdAt: new Date(),
-    });
+    await this.db.collection("sync_log").updateOne(
+      { userId: entry.userId, operationId: entry.operationId },
+      {
+        $setOnInsert: {
+          ...entry,
+          createdAt: new Date(),
+        },
+      },
+      { upsert: true }
+    );
+  }
+
+  /** Previously processed operations, keyed by operationId (replay idempotence). */
+  async findLogResults(
+    userId: string,
+    operationIds: string[]
+  ): Promise<Map<string, SyncOperationResult>> {
+    if (operationIds.length === 0) return new Map();
+    const documents = await this.db
+      .collection("sync_log")
+      .find({ userId, operationId: { $in: operationIds } })
+      .toArray();
+    const results = new Map<string, SyncOperationResult>();
+    for (const document of documents) {
+      if (document.operationId && document.result) {
+        results.set(document.operationId as string, document.result as SyncOperationResult);
+      }
+    }
+    return results;
   }
 
   private scope(entity: SyncEntity, userId: string): Filter<SyncDocument> {

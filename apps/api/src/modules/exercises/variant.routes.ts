@@ -6,9 +6,9 @@ import {
 import { AppError } from "../../lib/errors/AppError";
 import {
   createVariantRouteSchema,
+  deleteVariantRouteSchema,
   listVariantsRouteSchema,
   updateVariantRouteSchema,
-  variantParamsSchema,
 } from "./exercise.schema";
 import { VariantService } from "./variant.service";
 
@@ -54,7 +54,7 @@ export async function variantRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete(
     "/variants/:id",
-    { preValidation: [app.authenticate], schema: variantParamsSchema },
+    { preValidation: [app.authenticate], schema: deleteVariantRouteSchema },
     async (request, reply) => {
       const { id } = request.params as { id: string };
       await service.delete(request.user.sub, id);

@@ -135,7 +135,9 @@ describe("Exercise routes", () => {
 
       expect(res.statusCode).toBe(200);
       const body = res.json();
-      expect(body.meta.total).toBe(4);
+      // total counts the matching catalog (duplicates included); data hides them.
+      expect(body.meta.total).toBe(5);
+      expect(body.data).toHaveLength(4);
       expect(body.data.map((exercise: { id: string }) => exercise.id)).not.toContain("0005");
     });
 
@@ -148,15 +150,16 @@ describe("Exercise routes", () => {
 
       expect(res.statusCode).toBe(200);
       expect(res.json().meta.total).toBe(5);
+      expect(res.json().data).toHaveLength(5);
     });
 
     it("filters by body part, target, muscle, equipment and type", async () => {
       const cases: Array<[string, number]> = [
-        ["bodyPart=poitrine", 2],
+        ["bodyPart=poitrine", 3],
         ["target=Quadriceps", 1],
         ["secondaryMuscle=Triceps", 1],
         ["muscle=Triceps", 1],
-        ["equipment=barre", 3],
+        ["equipment=barre", 4],
         ["type=cardio", 1],
         ["trackingType=duration", 1],
       ];
@@ -172,6 +175,35 @@ describe("Exercise routes", () => {
       }
     });
 
+    it("filters by source", async () => {
+      await app.db
+        .collection<ExerciseDocument>("exercises")
+        .insertOne(
+          catalogDocument({ _id: "custom-source", name: "Perso source", ownerId: otherUserId })
+        );
+
+      const catalog = await app.inject({
+        method: "GET",
+        url: `${API_PREFIX}/exercises?source=catalog`,
+        headers: authHeader(),
+      });
+      expect(catalog.json().meta.total).toBe(5);
+
+      const custom = await app.inject({
+        method: "GET",
+        url: `${API_PREFIX}/exercises?source=custom`,
+        headers: authHeader(),
+      });
+      expect(custom.json().meta.total).toBe(0);
+
+      const all = await app.inject({
+        method: "GET",
+        url: `${API_PREFIX}/exercises?source=all`,
+        headers: authHeader(),
+      });
+      expect(all.json().meta.total).toBe(5);
+    });
+
     it("searches accents and case insensitively", async () => {
       const res = await app.inject({
         method: "GET",
@@ -180,7 +212,9 @@ describe("Exercise routes", () => {
       });
 
       expect(res.statusCode).toBe(200);
-      expect(res.json().meta.total).toBe(2);
+      // 0001, 0002 and the known duplicate 0005 all match "développé".
+      expect(res.json().meta.total).toBe(3);
+      expect(res.json().data).toHaveLength(2);
     });
 
     it("paginates", async () => {
@@ -193,7 +227,46 @@ describe("Exercise routes", () => {
       expect(res.statusCode).toBe(200);
       const body = res.json();
       expect(body.data).toHaveLength(2);
-      expect(body.meta).toMatchObject({ page: 2, limit: 2, total: 4, totalPages: 2 });
+      expect(body.meta).toMatchObject({ page: 2, limit: 2, total: 5, totalPages: 3 });
+    });
+
+    it("rejects out-of-range pagination", async () => {
+      const res = await app.inject({
+        method: "GET",
+        url: `${API_PREFIX}/exercises?page=0`,
+        headers: authHeader(),
+      });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it("exposes relative media URLs", async () => {
+      const res = await app.inject({
+        method: "GET",
+        url: `${API_PREFIX}/exercises/0001`,
+        headers: authHeader(),
+      });
+
+      expect(res.statusCode).toBe(200);
+      const body = res.json();
+      expect(body.source).toBe("catalog");
+      expect(body.image).toBe(`${API_PREFIX}/media/images/0001.jpg`);
+      expect(body.gifUrl).toBe(`${API_PREFIX}/media/videos/0001.gif`);
+    });
+
+    it("lists distinct filter values with counts", async () => {
+      const res = await app.inject({
+        method: "GET",
+        url: `${API_PREFIX}/exercises/filters`,
+        headers: authHeader(),
+      });
+
+      expect(res.statusCode).toBe(200);
+      const body = res.json();
+      expect(body.bodyPart).toContainEqual({ value: "poitrine", count: 2 });
+      expect(body.equipment).toContainEqual({ value: "barre", count: 3 });
+      expect(body.muscle).toContainEqual({ value: "Triceps", count: 1 });
+      expect(body.type).toContainEqual({ value: "force", count: 3 });
+      expect(body.trackingType).toContainEqual({ value: "weight_reps", count: 3 });
     });
 
     it("returns 401 without a token", async () => {
@@ -213,9 +286,13 @@ describe("Exercise routes", () => {
 
       expect(res.statusCode).toBe(201);
       const body = res.json();
-      expect(body.ownerId).toBe(userId);
-      expect(body.isCustom).toBe(true);
+      expect(body.source).toBe("custom");
       expect(body.equipment).toBe("élastique");
+      const stored = await app.db
+        .collection<ExerciseDocument>("exercises")
+        .findOne({ _id: body.id });
+      expect(stored?.ownerId).toBe(userId);
+      expect(stored?.isCustom).toBe(true);
     });
 
     it("lists only the user's own custom exercises under source=custom", async () => {
@@ -244,7 +321,7 @@ describe("Exercise routes", () => {
       expect(res.statusCode).toBe(200);
       const body = res.json();
       expect(body.meta.total).toBe(1);
-      expect(body.data[0].ownerId).toBe(userId);
+      expect(body.data[0].source).toBe("custom");
     });
 
     it("updates a custom exercise without resetting omitted fields", async () => {

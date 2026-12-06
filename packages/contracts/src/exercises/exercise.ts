@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IsoDateTimeSchema, NullableIsoDateTimeSchema } from "../common/datetime";
+import { IsoDateTimeSchema } from "../common/datetime";
 
 /** Exercise type, as used by the French catalog. */
 export const ExerciseTypeSchema = z.enum([
@@ -28,11 +28,12 @@ const TEXT_MAX = 4000;
 
 export const CustomExerciseInputSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  type: ExerciseTypeSchema,
+  type: ExerciseTypeSchema.default("à vérifier"),
   bodyPart: z.string().trim().min(1).max(MUSCLE_MAX),
   equipment: z.string().trim().min(1).max(MUSCLE_MAX),
   target: z.string().trim().min(1).max(MUSCLE_MAX),
-  muscleGroup: z.string().trim().min(1).max(MUSCLE_MAX),
+  /** Defaults to `target` when omitted. */
+  muscleGroup: z.string().trim().min(1).max(MUSCLE_MAX).optional(),
   secondaryMuscles: z.array(z.string().trim().min(1).max(MUSCLE_MAX)).max(20).default([]),
   instructions: z.string().max(TEXT_MAX).default(""),
   instructionSteps: z.array(z.string().trim().min(1).max(1000)).max(50).default([]),
@@ -58,11 +59,17 @@ export const UpdateCustomExerciseInputSchema = z.object({
 });
 export type UpdateCustomExerciseInput = z.infer<typeof UpdateCustomExerciseInputSchema>;
 
-/** A catalog exercise (ownerId null) or a user-created one (ownerId = user id). */
+/** Whether an exercise comes from the shared catalog or from the user. */
+export const ExerciseOriginSchema = z.enum(["catalog", "custom"]);
+export type ExerciseOrigin = z.infer<typeof ExerciseOriginSchema>;
+
+/**
+ * A catalog exercise (`source = "catalog"`) or a user-created one
+ * (`source = "custom"`). Media fields are paths relative to the API origin.
+ */
 export const ExerciseDtoSchema = z.object({
   id: z.string(),
-  ownerId: z.string().nullable(),
-  isCustom: z.boolean(),
+  source: ExerciseOriginSchema,
   name: z.string(),
   type: ExerciseTypeSchema,
   bodyPart: z.string(),
@@ -72,14 +79,14 @@ export const ExerciseDtoSchema = z.object({
   secondaryMuscles: z.array(z.string()),
   instructions: z.string(),
   instructionSteps: z.array(z.string()),
-  imagePath: z.string().nullable(),
-  gifPath: z.string().nullable(),
-  attribution: z.string().nullable(),
   trackingType: TrackingTypeSchema,
-  duplicateOf: z.string().nullable(),
+  /** Relative URL of the illustration, or null when the exercise has none. */
+  image: z.string().nullable(),
+  /** Relative URL of the animated GIF, or null when the exercise has none. */
+  gifUrl: z.string().nullable(),
+  attribution: z.string().nullable(),
   createdAt: IsoDateTimeSchema,
   updatedAt: IsoDateTimeSchema,
-  deletedAt: NullableIsoDateTimeSchema,
 });
 export type ExerciseDto = z.infer<typeof ExerciseDtoSchema>;
 
@@ -126,3 +133,24 @@ export const SimilarExercisesResponseSchema = z.object({
   data: z.array(ExerciseDtoSchema),
 });
 export type SimilarExercisesResponse = z.infer<typeof SimilarExercisesResponseSchema>;
+
+/** A distinct value available for a filter, with the number of matching exercises. */
+export const ExerciseFilterValueSchema = z.object({
+  value: z.string(),
+  count: z.number().int().nonnegative(),
+});
+export type ExerciseFilterValue = z.infer<typeof ExerciseFilterValueSchema>;
+
+/**
+ * Everything the filter screen needs: the distinct values of every facet and
+ * how many exercises use them. Counts ignore the other selected filters.
+ */
+export const ExerciseFilterValuesResponseSchema = z.object({
+  bodyPart: z.array(ExerciseFilterValueSchema),
+  equipment: z.array(ExerciseFilterValueSchema),
+  target: z.array(ExerciseFilterValueSchema),
+  muscle: z.array(ExerciseFilterValueSchema),
+  type: z.array(ExerciseFilterValueSchema),
+  trackingType: z.array(ExerciseFilterValueSchema),
+});
+export type ExerciseFilterValuesResponse = z.infer<typeof ExerciseFilterValuesResponseSchema>;

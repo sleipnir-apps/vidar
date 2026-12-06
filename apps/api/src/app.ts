@@ -11,7 +11,6 @@ import { healthRoutes, rootHealthRoutes } from "./modules/health/health.route";
 import { registerAuth } from "./plugins/auth";
 import { authRoutes } from "./modules/auth/auth.routes";
 import { adminRoutes } from "./modules/admin/admin.routes";
-import { itemRoutes } from "./modules/items/item.routes";
 import { exerciseRoutes } from "./modules/exercises/exercise.routes";
 import { variantRoutes } from "./modules/exercises/variant.routes";
 import { syncRoutes } from "./modules/sync/sync.routes";
@@ -53,7 +52,6 @@ export async function buildApp() {
       await api.register(healthRoutes);
       await api.register(authRoutes);
       await api.register(adminRoutes);
-      await api.register(itemRoutes);
       await api.register(exerciseRoutes);
       await api.register(variantRoutes);
       await api.register(syncRoutes);

@@ -11,6 +11,7 @@ const EXPORT_ENTITIES: readonly SyncEntity[] = [
   "routine",
   "exerciseFavorite",
   "session",
+  "settings",
 ];
 
 /** Builds the portable JSON backup returned by `GET /export`. */
@@ -31,6 +32,7 @@ export class ExportService {
       routines = [],
       favorites = [],
       sessions = [],
+      settingsRows = [],
     ] = await Promise.all(
       EXPORT_ENTITIES.map((entity) => this.repository.findAllForUser(entity, userId))
     );
@@ -57,6 +59,9 @@ export class ExportService {
       sessions: sessions.map((document) =>
         toSyncData("session", document)
       ) as UserExport["sessions"],
+      settings: settingsRows[0]
+        ? (toSyncData("settings", settingsRows[0]) as UserExport["settings"])
+        : null,
     };
   }
 }

@@ -17,7 +17,6 @@ export default function AppLayout() {
       }}
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="items/[id]" options={{ title: "Détail Item" }} />
     </Stack>
   );
 }

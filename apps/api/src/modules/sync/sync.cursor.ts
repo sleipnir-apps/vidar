@@ -16,7 +16,9 @@ export function decodeCursor(value: string): SyncCursor | null {
   }
 
   const separator = decoded.indexOf("|");
-  if (separator <= 0 || separator === decoded.length - 1) return null;
+  // An empty id is valid: the push endpoint returns a cursor positioned just
+  // after a batch (`<time>|`), which means "strictly after this timestamp".
+  if (separator <= 0) return null;
 
   const time = new Date(decoded.slice(0, separator));
   if (Number.isNaN(time.getTime())) return null;
