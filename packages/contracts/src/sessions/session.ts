@@ -51,17 +51,22 @@ export type PerformedExercise = z.infer<typeof PerformedExerciseSchema>;
 export const SessionSnapshotSchema = z.object({
   templateId: z.string().min(1).nullable(),
   name: z.string().min(1),
+  note: z.string().nullable().default(null),
   blocks: z.array(TemplateBlockSchema).max(50),
 });
 export type SessionSnapshot = z.infer<typeof SessionSnapshotSchema>;
 
 export const SessionDataBaseSchema = z.object({
   templateId: z.string().min(1).nullable().default(null),
-  routineId: z.string().min(1).nullable().default(null),
+  /** Active loop the session was started from, if any. */
+  loopId: z.string().min(1).nullable().default(null),
+  /** Entry of that loop the session was launched for. */
+  loopEntryId: z.string().min(1).nullable().default(null),
   status: SessionStatusSchema,
   startedAt: IsoDateTimeSchema,
-  finishedAt: NullableIsoDateTimeSchema,
-  countedInRoutine: z.boolean().default(false),
+  endedAt: NullableIsoDateTimeSchema,
+  /** Whether this session consumes the loop cursor when it completes. */
+  countedInLoop: z.boolean().default(false),
   snapshot: SessionSnapshotSchema,
   performed: z.array(PerformedExerciseSchema).max(100).default([]),
   notes: z.string().max(4000).nullable().default(null),
@@ -70,11 +75,18 @@ export const SessionDataBaseSchema = z.object({
 export type SessionDataBase = z.infer<typeof SessionDataBaseSchema>;
 
 export function validateSession(session: SessionDataBase, ctx: z.RefinementCtx): void {
-  if (session.status !== "in_progress" && session.finishedAt === null) {
+  if (session.status !== "in_progress" && session.endedAt === null) {
     ctx.addIssue({
       code: "custom",
-      message: "A finished session must have finishedAt.",
-      path: ["finishedAt"],
+      message: "A finished session must have endedAt.",
+      path: ["endedAt"],
+    });
+  }
+  if (session.loopEntryId !== null && session.loopId === null) {
+    ctx.addIssue({
+      code: "custom",
+      message: "A session entry requires a loop.",
+      path: ["loopId"],
     });
   }
 }
@@ -85,11 +97,12 @@ export type SessionData = z.infer<typeof SessionDataSchema>;
 export const SessionDtoSchema = z.object({
   id: z.string(),
   templateId: z.string().nullable(),
-  routineId: z.string().nullable(),
+  loopId: z.string().nullable(),
+  loopEntryId: z.string().nullable(),
   status: SessionStatusSchema,
   startedAt: IsoDateTimeSchema,
-  finishedAt: NullableIsoDateTimeSchema,
-  countedInRoutine: z.boolean(),
+  endedAt: NullableIsoDateTimeSchema,
+  countedInLoop: z.boolean(),
   snapshot: SessionSnapshotSchema,
   performed: z.array(PerformedExerciseSchema),
   notes: z.string().nullable(),

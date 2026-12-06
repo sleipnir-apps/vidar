@@ -565,3 +565,142 @@ développement web.
 **Alternative** : autoriser un jeton en query string sur `/media` (surface d'attaque
 supplémentaire) ou un cache IndexedDB (complexité non justifiée pour une cible
 secondaire).
+
+## D-047 — Ordre porté par les tableaux, pas par une colonne `position` en DTO
+
+**Date** : 2026-12-06
+**Décision** : le contrat partagé (`WorkoutTemplateData`, `RoutineDataBase`) expose des
+tableaux ordonnés (`blocks`, `items`, `sets`, `entries`) sans champ `position` redondant.
+Les tables SQLite stockent bien une colonne `position`, réécrite à partir de l'index du
+tableau à chaque sauvegarde.
+**Pourquoi** : une seule source d'ordre évite les incohérences entre le tableau et sa
+colonne ; le serveur Mongo stocke le même tableau ordonné, donc l'aller-retour de sync
+ne peut pas réordonner les données.
+**Alternative** : exposer `position` dans le DTO (deux vérités à maintenir).
+
+## D-048 — Statut `completed` distinct de `archived`
+
+**Date** : 2026-12-06
+**Décision** : une boucle finie qui a consommé sa dernière entrée passe en
+`status: "completed"`, avec `cursorIndex` sur la dernière entrée et `cycleCount`
+incrémenté. Elle n'est pas archivée automatiquement.
+**Pourquoi** : l'utilisateur doit distinguer une boucle terminée d'une boucle rangée
+volontairement, pouvoir la consulter/dupliquer, et décider lui-même de l'archiver ou de
+la réactiver.
+**Alternative** : réutiliser `archived` (perte d'information) ou créer un booléen
+`finished` séparé (deux champs à réconcilier).
+
+## D-049 — Suppression d'un modèle refusée tant qu'une boucle le référence
+
+**Date** : 2026-12-06
+**Décision** : `WorkoutTemplateRepository.delete` lève `TemplateInUseError` avec les
+boucles concernées ; l'UI affiche leurs noms et demande de les modifier d'abord.
+**Pourquoi** : supprimer silencieusement une entrée de boucle changerait le déroulé sans
+consentement, et laisser une entrée pointant vers un tombstone produirait une « Séance
+indisponible » durable. Les séances déjà réalisées restent intactes : leur snapshot est
+indépendant.
+**Alternative** : retirer automatiquement l'entrée de la boucle (perte de programme non
+demandée) ou autoriser la référence morte (boucle cassée).
+
+## D-050 — Trois séries de travail préremplies à l'ajout d'un exercice
+
+**Date** : 2026-12-06
+**Décision** : un exercice ajouté reçoit trois séries `work` avec des cibles par défaut
+selon le `trackingType` (10 reps, 60 s ou 1 000 m) ; la charge reste vide pour un suivi
+poids+reps. `restSec` reste `null` afin d'utiliser le repos par défaut de l'exercice.
+**Pourquoi** : c'est le cas le plus fréquent, la saisie reste rapide, et chaque valeur
+reste modifiable. Les séries d'échauffement sont ajoutées explicitement.
+**Alternative** : une seule série (édition plus longue) ou des cibles inventées en kg
+(risque de données fausses).
+
+## D-051 — Réordonnancement par boutons Monter/Descendre
+
+**Date** : 2026-12-06
+**Décision** : blocs, exercices et entrées de boucle se réordonnent avec des boutons
+48 dp ; pas de drag-and-drop dans cette étape.
+**Pourquoi** : comportement identique sur Android, iOS et web, accessible au lecteur
+d'écran, sans dépendance de gestes supplémentaire.
+**Alternative** : `react-native-draggable-flatlist` (nouvelle dépendance, web moins fiable).
+
+## D-052 — Superset/circuit visibles mais désactivés dans l'éditeur
+
+**Date** : 2026-12-06
+**Décision** : le modèle de données, les contrats, la validation et le calcul de durée
+gèrent `superset` et `circuit`, mais l'éditeur ne crée que des blocs `single`. Les
+conversions sont affichées avec le badge « Bientôt ».
+**Pourquoi** : la spécification autorisait explicitement ce repli pour cette étape ; le
+mode live (étape 12) est le vrai consommateur des tours multiples, et l'ajouter à
+l'éditeur sans exécution testable aurait produit une UI incomplète.
+**Alternative** : livrer un éditeur multi-exercices sans pouvoir le dérouler.
+
+## D-053 — Calendrier et liste du jour groupés sur la date locale
+
+**Date** : 2026-12-06
+**Décision** : l'agrégation utilise `date(started_at, 'localtime')` et les bornes de
+mois sont calculées en heure locale. Seules les séances `completed` et `ended_early`
+produisent un point ; une séance `in_progress` apparaît dans la feuille du jour mais pas
+dans les compteurs.
+**Pourquoi** : l'utilisateur voit le jour de son fuseau, pas le jour UTC ; une séance
+commencée à 00 h 30 à Paris ne doit pas apparaître la veille. Une séance en cours n'est
+pas un historique.
+**Alternative** : grouper en UTC (décalages visibles) ou inclure `in_progress` (points
+qui disparaissent à l'annulation).
+
+## D-054 — Brouillon de boucle conservé en mémoire pendant la création d'un modèle
+
+**Date** : 2026-12-06
+**Décision** : « Créer une nouvelle séance » depuis l'éditeur de boucle passe par un
+store mémoire (`loop-draft.store.ts`) ; l'éditeur de modèle enregistre son résultat puis
+revient, et l'éditeur de boucle l'ajoute à ses entrées non enregistrées via
+`useFocusEffect`.
+**Pourquoi** : aucune écriture partielle de boucle n'est nécessaire et le brouillon
+survit à la navigation sans être persisté dans SQLite.
+**Alternative** : créer d'abord une boucle vide (viole la validation ≥ 1 entrée) ou
+persister les brouillons (nettoyage et migration supplémentaires).
+
+## D-055 — Réconciliation des boucles actives après le pull complet
+
+**Date** : 2026-12-06
+**Décision** : `reconcileActiveRoutines` ne s'exécute qu'une fois toutes les pages de
+pull appliquées, dans une transaction : la boucle active la plus récemment modifiée est
+conservée, les autres sont archivées et une opération `update` est mise en file.
+**Pourquoi** : réconcilier page par page archiverait une boucle avant l'arrivée d'une
+version plus récente dans une page suivante, et le LWW local bloquerait ensuite la
+correction. Une seule passe respecte l'ordre temporel global.
+**Alternative** : appliquer le LWW par entité sans invariant (deux boucles actives
+durables) ou réconcilier à chaque page (résultat dépendant de la pagination).
+
+## D-056 — Seed de séances fictives côté API, supprimables et interdites en production
+
+**Date** : 2026-12-06
+**Décision** : `bun run seed:dev [email]` insère des séances fictives réparties sur six
+mois pour le premier compte (ou l'email fourni). Le script refuse
+`NODE_ENV=production`, supprime d'abord les documents dont `_id` commence par
+`seed-dev-`, les marque `[SEED-DEV] … supprimable` dans `notes`, et l'app les reçoit par
+le pull habituel.
+**Pourquoi** : le calendrier et l'historique ont besoin de données réparties dans le
+temps, impossibles à créer en une session ; passer par MongoDB garde le client hors
+ligne-first sans écrire dans sa base locale directement.
+**Alternative** : un seed SQLite embarqué (impossible à lancer depuis Bun sans accéder
+au fichier de l'appareil) ou saisir les séances à la main.
+
+## D-057 — Démarrer une séance n'avance pas le curseur
+
+**Date** : 2026-12-06
+**Décision** : `startWorkoutFromTemplate` fige `loopId` et `loopEntryId` mais ne touche
+pas au curseur. `advance` n'est appelé que par « Passer cette séance » (étape 11) et,
+à l'étape 12, par la fin de séance si `shouldAdvanceOnCompletion` est vrai.
+**Pourquoi** : une séance annulée ou non terminée ne doit pas consommer l'entrée de la
+boucle. Le curseur représente une séance réellement effectuée, pas un démarrage.
+**Alternative** : avancer au démarrage (une annulation ferait sauter une séance).
+
+## D-058 — Snapshot de séance recopié avec de nouveaux identifiants
+
+**Date** : 2026-12-06
+**Décision** : le snapshot d'une séance est une copie profonde du modèle via
+`cloneTemplateData`, avec de nouveaux ids pour blocs, items et séries. Il contient
+`templateId`, `name`, `note` et `blocks`.
+**Pourquoi** : une édition ou une suppression ultérieure du modèle ne peut modifier ni
+les identifiants ni les valeurs d'une séance déjà commencée ou terminée ; les tests
+vérifient l'égalité JSON du snapshot après ces opérations.
+**Alternative** : référencer les ids du modèle (une mise à jour réécrirait l'historique).

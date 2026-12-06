@@ -305,14 +305,11 @@ export class SyncService {
     const data = operation.payload;
 
     for (const block of data.blocks) {
-      for (const exercise of block.exercises) {
-        if (!context.knownExerciseIds.has(exercise.exerciseId)) {
-          return rejected(operation, `Exercice introuvable : ${exercise.exerciseId}.`);
+      for (const item of block.items) {
+        if (!context.knownExerciseIds.has(item.exerciseId)) {
+          return rejected(operation, `Exercice introuvable : ${item.exerciseId}.`);
         }
-        if (
-          exercise.fallbackVariantId &&
-          !context.knownVariantIds.has(exercise.fallbackVariantId)
-        ) {
+        if (item.fallbackVariantId && !context.knownVariantIds.has(item.fallbackVariantId)) {
           return rejected(operation, "Variante de repli introuvable.");
         }
       }
@@ -327,6 +324,7 @@ export class SyncService {
       userId: context.userId,
       name: data.name,
       nameNormalized: normalizeText(data.name),
+      note: data.note,
       blocks: data.blocks,
       createdAt: existing?.createdAt ?? new Date(data.createdAt),
       updatedAt: new Date(operation.updatedAt),
@@ -345,9 +343,9 @@ export class SyncService {
     if (operation.payload === null) return rejected(operation, MISSING_PAYLOAD);
     const data = operation.payload;
 
-    for (const templateId of data.templateIds) {
-      if (!context.knownTemplateIds.has(templateId)) {
-        return rejected(operation, `Séance modèle introuvable : ${templateId}.`);
+    for (const entry of data.entries) {
+      if (!context.knownTemplateIds.has(entry.workoutTemplateId)) {
+        return rejected(operation, `Séance modèle introuvable : ${entry.workoutTemplateId}.`);
       }
     }
 
@@ -362,8 +360,9 @@ export class SyncService {
       nameNormalized: normalizeText(data.name),
       status: data.status,
       isCyclic: data.isCyclic,
-      templateIds: data.templateIds,
-      nextIndex: Math.min(data.nextIndex, data.templateIds.length - 1),
+      entries: data.entries,
+      cursorIndex: Math.min(data.cursorIndex, data.entries.length - 1),
+      cycleCount: data.cycleCount,
       createdAt: existing?.createdAt ?? new Date(data.createdAt),
       updatedAt: new Date(operation.updatedAt),
       deletedAt: deletedAtOf(operation),
@@ -448,11 +447,12 @@ export class SyncService {
       _id: operation.entityId,
       userId: context.userId,
       templateId: data.templateId,
-      routineId: data.routineId,
+      loopId: data.loopId,
+      loopEntryId: data.loopEntryId,
       status: data.status,
       startedAt: new Date(data.startedAt),
-      finishedAt: data.finishedAt ? new Date(data.finishedAt) : null,
-      countedInRoutine: data.countedInRoutine,
+      endedAt: data.endedAt ? new Date(data.endedAt) : null,
+      countedInLoop: data.countedInLoop,
       snapshot: data.snapshot,
       performed: data.performed,
       notes: data.notes,
@@ -542,8 +542,8 @@ export class SyncService {
         if (operation.payload.linkedExerciseId) ids.add(operation.payload.linkedExerciseId);
       } else if (operation.entityType === "workoutTemplate") {
         for (const block of operation.payload.blocks) {
-          for (const exercise of block.exercises) {
-            ids.add(exercise.exerciseId);
+          for (const item of block.items) {
+            ids.add(item.exerciseId);
           }
         }
       } else if (operation.entityType === "exerciseFavorite") {
@@ -616,8 +616,8 @@ function collectVariantIds(operations: SyncOperation[]): string[] {
   for (const operation of operations) {
     if (operation.entityType !== "workoutTemplate" || !operation.payload) continue;
     for (const block of operation.payload.blocks) {
-      for (const exercise of block.exercises) {
-        if (exercise.fallbackVariantId) ids.add(exercise.fallbackVariantId);
+      for (const item of block.items) {
+        if (item.fallbackVariantId) ids.add(item.fallbackVariantId);
       }
     }
   }
@@ -628,7 +628,7 @@ function collectTemplateIds(operations: SyncOperation[]): string[] {
   const ids = new Set<string>();
   for (const operation of operations) {
     if (operation.entityType !== "routine" || !operation.payload) continue;
-    for (const templateId of operation.payload.templateIds) ids.add(templateId);
+    for (const entry of operation.payload.entries) ids.add(entry.workoutTemplateId);
   }
   return [...ids];
 }

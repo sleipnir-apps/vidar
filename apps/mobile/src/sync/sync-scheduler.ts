@@ -3,6 +3,7 @@ import { AppState } from "react-native";
 import { ensureCatalogSynced } from "@/features/exercises/catalog-sync.service";
 import {
   downloadFavoriteGifs,
+  downloadPinnedGifs,
   enforceCacheLimit,
   refreshMediaPins,
 } from "@/features/media/media-cache.service";
@@ -42,7 +43,10 @@ export function startSyncScheduler(db: SqlDatabase, userId: string): () => void 
     cycle();
     void ensureCatalogSynced(db, userId);
     void refreshMediaPins(db, userId).then(() =>
-      downloadFavoriteGifs(db, userId, getNetworkState().isWifi)
+      Promise.all([
+        downloadFavoriteGifs(db, userId, getNetworkState().isWifi),
+        downloadPinnedGifs(db, userId, isOnline()),
+      ])
     );
   });
 
@@ -74,6 +78,7 @@ export async function runSyncCycle(db: SqlDatabase, userId: string): Promise<Syn
   const result = await runSync(db, userId, httpSyncApi, { isOnline: isOnline() });
   await refreshMediaPins(db, userId);
   await downloadFavoriteGifs(db, userId, getNetworkState().isWifi);
+  await downloadPinnedGifs(db, userId, isOnline());
   await refreshSyncStatus(db, userId, false);
   return result;
 }

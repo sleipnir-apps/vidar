@@ -13,6 +13,7 @@
     "db:migrate:status": "bun src/migrations/migration-status.ts",
     "db:migrate:create": "bun src/migrations/create-migration.ts",
     "db:seed": "bun src/seeds/development.ts",
+    "seed:dev": "bun src/seeds/dev-sessions.ts",
     "db:seed:test": "NODE_ENV=test bun src/seeds/test.ts",
     "db:import-catalog": "bun src/scripts/import-catalog.ts",
     "import:exercises": "bun src/scripts/import-catalog.ts"

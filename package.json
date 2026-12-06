@@ -28,6 +28,7 @@
     "db:migrate:status": "bun run --cwd apps/api db:migrate:status",
     "db:migrate:create": "bun run --cwd apps/api db:migrate:create",
     "db:seed": "bun run --cwd apps/api db:seed",
+    "seed:dev": "bun run --cwd apps/api seed:dev",
     "db:seed:test": "bun run --cwd apps/api db:seed:test",
     "db:import-catalog": "bun run --cwd apps/api db:import-catalog",
     "import:exercises": "bun run --cwd apps/api import:exercises"

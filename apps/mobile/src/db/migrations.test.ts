@@ -16,9 +16,30 @@ test("migrates an empty database to the latest schema", async () => {
     expect(names).toContain("exercises");
     expect(names).toContain("exercise_variants");
     expect(names).toContain("exercise_favorites");
+    expect(names).toContain("workout_templates");
+    expect(names).toContain("workout_blocks");
+    expect(names).toContain("workout_items");
+    expect(names).toContain("workout_sets");
+    expect(names).toContain("routines");
+    expect(names).toContain("routine_entries");
+    expect(names).toContain("sessions");
     expect(names).toContain("sync_operations");
     expect(names).toContain("sync_state");
     expect(names).toContain("media_cache");
+
+    const routineColumns = (
+      await db.getAllAsync<{ name: string }>("PRAGMA table_info(routines)")
+    ).map((column) => column.name);
+    expect(routineColumns).toEqual(
+      expect.arrayContaining(["is_cyclic", "cursor_index", "cycle_count", "data"])
+    );
+
+    const sessionColumns = (
+      await db.getAllAsync<{ name: string }>("PRAGMA table_info(sessions)")
+    ).map((column) => column.name);
+    expect(sessionColumns).toEqual(
+      expect.arrayContaining(["loop_id", "loop_entry_id", "counted_in_loop", "template_id"])
+    );
 
     const applied = await db.getFirstAsync<{ version: number }>(
       "SELECT MAX(version) AS version FROM schema_version"

@@ -107,6 +107,15 @@ export class MediaCacheRepository {
     return row?.total ?? 0;
   }
 
+  /** Exercise ids whose cached media must survive eviction. */
+  async pinnedExerciseIds(userId: string): Promise<string[]> {
+    const rows = await this.db.getAllAsync<{ exercise_id: string }>(
+      "SELECT DISTINCT exercise_id FROM media_cache WHERE user_id = ? AND pinned = 1",
+      [userId]
+    );
+    return rows.map((row) => row.exercise_id);
+  }
+
   /** Unpinned entries, least recently used first. */
   async evictionCandidates(userId: string): Promise<MediaCacheRow[]> {
     return this.db.getAllAsync<MediaCacheRow>(

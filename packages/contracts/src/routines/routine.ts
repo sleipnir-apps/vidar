@@ -1,28 +1,44 @@
 import { z } from "zod";
 import { IsoDateTimeSchema, NullableIsoDateTimeSchema } from "../common/datetime";
 
-export const RoutineStatusSchema = z.enum(["active", "archived"]);
+/**
+ * `completed` is the terminal state of a finite loop whose last entry has been
+ * consumed. Cyclic loops never become `completed`.
+ */
+export const RoutineStatusSchema = z.enum(["active", "archived", "completed"]);
 export type RoutineStatus = z.infer<typeof RoutineStatusSchema>;
+
+/**
+ * One ordered slot of a loop. The same workout template may appear several
+ * times, hence a stable `id` distinct from `workoutTemplateId`.
+ */
+export const RoutineEntrySchema = z.object({
+  id: z.string().min(1),
+  workoutTemplateId: z.string().min(1),
+});
+export type RoutineEntry = z.infer<typeof RoutineEntrySchema>;
 
 export const RoutineDataBaseSchema = z.object({
   name: z.string().trim().min(1).max(120),
   status: RoutineStatusSchema.default("active"),
   isCyclic: z.boolean().default(false),
-  /** Ordered list of workout template ids. */
-  templateIds: z.array(z.string().min(1)).min(1).max(50),
-  /** Index of the next session in `templateIds`. */
-  nextIndex: z.number().int().nonnegative().default(0),
+  /** Ordered entries; array order is the loop order. */
+  entries: z.array(RoutineEntrySchema).min(1).max(50),
+  /** Index of the entry `nextEntry` points at. */
+  cursorIndex: z.number().int().nonnegative().default(0),
+  /** Number of complete tours already performed. */
+  cycleCount: z.number().int().nonnegative().default(0),
 });
 export type RoutineDataBase = z.infer<typeof RoutineDataBaseSchema>;
 
 type RoutineValidationContext = Pick<z.RefinementCtx, "addIssue">;
 
 export function validateRoutine(routine: RoutineDataBase, ctx: RoutineValidationContext): void {
-  if (routine.nextIndex >= routine.templateIds.length) {
+  if (routine.cursorIndex >= routine.entries.length) {
     ctx.addIssue({
       code: "custom",
-      message: "nextIndex must point inside templateIds.",
-      path: ["nextIndex"],
+      message: "cursorIndex must point inside entries.",
+      path: ["cursorIndex"],
     });
   }
 }
@@ -35,8 +51,9 @@ export const RoutineDtoSchema = z.object({
   name: z.string(),
   status: RoutineStatusSchema,
   isCyclic: z.boolean(),
-  templateIds: z.array(z.string()),
-  nextIndex: z.number().int().nonnegative(),
+  entries: z.array(RoutineEntrySchema),
+  cursorIndex: z.number().int().nonnegative(),
+  cycleCount: z.number().int().nonnegative(),
   createdAt: IsoDateTimeSchema,
   updatedAt: IsoDateTimeSchema,
   deletedAt: NullableIsoDateTimeSchema,

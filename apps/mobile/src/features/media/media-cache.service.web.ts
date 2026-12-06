@@ -68,6 +68,12 @@ export async function downloadFavoriteGifs(
   _isWifi: boolean
 ): Promise<void> {}
 
+export async function downloadPinnedGifs(
+  _db: SqlDatabase,
+  _userId: string,
+  _online: boolean
+): Promise<void> {}
+
 export async function enforceCacheLimit(_db: SqlDatabase, _userId: string): Promise<void> {}
 
 export async function getCacheUsage(

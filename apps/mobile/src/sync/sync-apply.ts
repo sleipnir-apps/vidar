@@ -145,6 +145,12 @@ export async function pullAll(
     cursor = response.nextCursor;
   }
 
+  // Two devices may each have activated a loop. Keep the most recently updated
+  // active one and archive the others, queuing the resolution for the server.
+  await db.withTransactionAsync(async () => {
+    await new RoutineRepository(db).reconcileActiveRoutines(userId);
+  });
+
   return applied;
 }
 

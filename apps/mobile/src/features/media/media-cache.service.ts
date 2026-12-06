@@ -162,6 +162,30 @@ export async function downloadFavoriteGifs(
   }
 }
 
+/** Downloads the GIFs of pinned exercises (templates and loops), if online. */
+export async function downloadPinnedGifs(
+  db: SqlDatabase,
+  userId: string,
+  online: boolean
+): Promise<void> {
+  if (!online) return;
+
+  const exerciseRepository = new ExerciseRepository(db);
+  const mediaRepository = new MediaCacheRepository(db);
+  for (const exerciseId of await mediaRepository.pinnedExerciseIds(userId)) {
+    const exercise = await exerciseRepository.getById(userId, exerciseId);
+    if (!exercise?.gifUrl) continue;
+    const cached = await mediaRepository.find(userId, exercise.gifUrl);
+    if (cached?.status === "ready") continue;
+    await ensureMediaCached(db, {
+      userId,
+      exerciseId,
+      remotePath: exercise.gifUrl,
+      kind: "gif",
+    });
+  }
+}
+
 /** Deletes least-recently-used unpinned files until the budget is respected. */
 export async function enforceCacheLimit(db: SqlDatabase, userId: string): Promise<void> {
   const repository = new MediaCacheRepository(db);
