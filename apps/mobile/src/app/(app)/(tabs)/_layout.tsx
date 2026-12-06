@@ -1,40 +1,59 @@
-import { Tabs } from "expo-router";
-import { useColorScheme } from "react-native";
-import { Colors } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
+import { Tabs } from "expo-router";
+
+import { labels } from "@/i18n/labels.fr";
+import { useTheme } from "@/hooks/use-theme";
 
 export default function TabsLayout() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === "dark" ? "dark" : "light"];
+  const theme = useTheme();
 
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textSecondary,
+        tabBarActiveTintColor: theme.text,
+        tabBarInactiveTintColor: theme.textSecondary,
         tabBarStyle: {
-          backgroundColor: colors.background,
-          borderTopColor: colors.border,
+          backgroundColor: theme.background,
+          borderTopColor: theme.border,
         },
-        headerStyle: { backgroundColor: colors.background },
-        headerTitleStyle: { color: colors.text, fontWeight: "600" },
-        headerShadowVisible: false,
+        tabBarLabelStyle: { fontSize: 11, fontWeight: 600 },
+        headerShown: false,
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: "Accueil",
-          tabBarLabel: "Accueil",
-          tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={color} />,
+          title: labels.tabs.home,
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? "home" : "home-outline"} size={size} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
-        name="profile"
+        name="training"
         options={{
-          title: "Mon Profil",
-          tabBarLabel: "Profil",
-          tabBarIcon: ({ color, size }) => <Ionicons name="person" size={size} color={color} />,
+          title: labels.tabs.training,
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? "barbell" : "barbell-outline"} size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="exercises"
+        options={{
+          title: labels.tabs.exercises,
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? "list" : "list-outline"} size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="history"
+        options={{
+          title: labels.tabs.history,
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? "time" : "time-outline"} size={size} color={color} />
+          ),
         }}
       />
     </Tabs>

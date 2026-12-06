@@ -1,13 +1,22 @@
 import { Platform } from "react-native";
+
+import { authEvents } from "@/lib/auth-events";
+import { authStore } from "@/store/auth.store";
 import { env } from "../config/env";
 import { ApiError } from "./api-error";
-import { authStore } from "@/store/auth.store";
-import { authEvents } from "@/lib/auth-events";
 
 /** Single source: mirrors apps/api config/api-prefix.ts. */
 const API_PREFIX = "/api/v1";
 
 const TIMEOUT_MS = 10000;
+const REFRESH_TIMEOUT_MS = 10000;
+
+export class NetworkError extends Error {
+  constructor(message = "NETWORK_UNAVAILABLE") {
+    super(message);
+    this.name = "NetworkError";
+  }
+}
 
 interface RequestOptions extends RequestInit {
   timeout?: number;
@@ -22,17 +31,20 @@ interface RequestOptions extends RequestInit {
 const CLIENT_PLATFORM = Platform.OS === "web" ? "web" : "mobile";
 
 export async function apiClient<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  return doFetch<T>(path, options).catch(async (error) => {
-    // On 401, try to refresh the access token once, then retry the original
-    // call. Only for routes that actually carry an access token.
+  try {
+    return await doFetch<T>(path, options);
+  } catch (error) {
     if (error instanceof ApiError && error.statusCode === 401 && !options.skipRefresh) {
-      const refreshed = await tryRefresh();
-      if (refreshed) {
+      const outcome = await refreshAccessTokenOutcome();
+      if (outcome === "refreshed") {
         return doFetch<T>(path, { ...options, skipRefresh: true });
+      }
+      if (outcome === "network") {
+        throw new NetworkError();
       }
     }
     throw error;
-  });
+  }
 }
 
 async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
@@ -44,7 +56,6 @@ async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
   const token = await authStore.getAccessToken();
 
   const headers = new Headers(init.headers);
-  // N'envoie Content-Type: application/json que s'il y a un body
   if (init.body !== undefined && init.body !== null) {
     headers.set("Content-Type", "application/json");
   }
@@ -67,28 +78,53 @@ async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
     clearTimeout(id);
 
     if (!response.ok) {
-      const errorData = await response.json();
-      throw new ApiError(errorData, response.status);
+      throw new ApiError(await readErrorPayload(response), response.status);
     }
 
-    // Gérer les réponses vides (ex: 204 No Content)
     if (response.status === 204) {
       return {} as T;
     }
 
-    return await response.json();
+    return (await response.json()) as T;
   } catch (error) {
     clearTimeout(id);
     if (error instanceof ApiError) throw error;
     if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("NETWORK_TIMEOUT");
+      throw new NetworkError("NETWORK_TIMEOUT");
     }
-    throw error;
+    throw new NetworkError();
   }
 }
 
-/** Call /auth/refresh and persist the new tokens. Returns false on failure. */
-async function tryRefresh(): Promise<boolean> {
+type RefreshOutcome = "refreshed" | "unauthorized" | "network";
+
+let refreshPromise: Promise<RefreshOutcome> | null = null;
+
+/**
+ * Refreshes the access token. Concurrent 401s all await the same request:
+ * the refresh token is single-use, so firing two would revoke the session.
+ *
+ * A network failure does NOT log the user out: offline use must stay possible.
+ * Only a 401/403 from the refresh endpoint ends the session.
+ */
+export function refreshAccessTokenOutcome(): Promise<RefreshOutcome> {
+  if (!refreshPromise) {
+    refreshPromise = performRefresh().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
+/** Media downloads and startup checks use this boolean form. */
+export async function refreshAccessToken(): Promise<boolean> {
+  return (await refreshAccessTokenOutcome()) === "refreshed";
+}
+
+async function performRefresh(): Promise<RefreshOutcome> {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
+
   try {
     const refreshToken = await authStore.getRefreshToken();
     const isWeb = Platform.OS === "web";
@@ -102,12 +138,18 @@ async function tryRefresh(): Promise<boolean> {
       },
       body,
       credentials: "include",
+      signal: controller.signal,
     });
+    clearTimeout(id);
 
-    if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
       await authStore.clearTokens();
       authEvents.emit();
-      return false;
+      return "unauthorized";
+    }
+    if (!response.ok) {
+      // 5xx is a server problem, not a revoked session: keep the user in.
+      return "network";
     }
 
     const data = (await response.json()) as { accessToken: string; refreshToken?: string };
@@ -115,10 +157,37 @@ async function tryRefresh(): Promise<boolean> {
       accessToken: data.accessToken,
       refreshToken: data.refreshToken,
     });
-    return true;
+    return "refreshed";
   } catch {
-    await authStore.clearTokens();
-    authEvents.emit();
-    return false;
+    clearTimeout(id);
+    return "network";
   }
+}
+
+async function readErrorPayload(response: Response): Promise<{
+  error: { code: string; message: string; details?: unknown[] };
+  requestId: string;
+}> {
+  try {
+    const payload = (await response.json()) as {
+      error?: { code?: string; message?: string; details?: unknown[] };
+      requestId?: string;
+    };
+    if (payload?.error?.message) {
+      return {
+        error: {
+          code: payload.error.code ?? `HTTP_${response.status}`,
+          message: payload.error.message,
+          details: payload.error.details,
+        },
+        requestId: payload.requestId ?? "",
+      };
+    }
+  } catch {
+    // Non-JSON error bodies (proxy, gateway) fall through to the generic one.
+  }
+  return {
+    error: { code: `HTTP_${response.status}`, message: "Erreur du serveur." },
+    requestId: "",
+  };
 }

@@ -1,0 +1,434 @@
+import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { FavoriteButton } from "@/components/favorite-button";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { LabeledInput } from "@/components/ui/labeled-input";
+import { Pill } from "@/components/ui/pill";
+import { ScreenHeader } from "@/components/ui/screen-header";
+import { FontSizes, MinTouchTarget, Spacing } from "@/constants/theme";
+import { useMediaUri } from "@/features/media/use-media-uri";
+import {
+  useCreateVariant,
+  useDeleteCustomExercise,
+  useDeleteVariant,
+  useToggleFavorite,
+  useVariantSuggestions,
+  useVariants,
+} from "@/features/exercises/use-exercise-mutations";
+import { useExercise } from "@/features/exercises/use-exercises";
+import { useTheme } from "@/hooks/use-theme";
+import { labels } from "@/i18n/labels.fr";
+
+export default function ExerciseDetailScreen() {
+  const theme = useTheme();
+  const router = useRouter();
+  const params = useLocalSearchParams<{ id: string }>();
+  const id = typeof params.id === "string" ? params.id : "";
+  const { exercise, isLoading } = useExercise(id);
+  const { variants } = useVariants(id);
+  const suggestions = useVariantSuggestions(exercise);
+  const toggleFavorite = useToggleFavorite();
+  const createVariant = useCreateVariant(id);
+  const deleteVariant = useDeleteVariant(id);
+  const deleteExercise = useDeleteCustomExercise();
+
+  const [variantsOpen, setVariantsOpen] = useState(false);
+  const [variantLabel, setVariantLabel] = useState("");
+  const [linkedExerciseId, setLinkedExerciseId] = useState<string | null>(null);
+
+  const gif = useMediaUri(exercise?.id, exercise?.gifUrl, "gif");
+  const isCustom = exercise?.source === "custom";
+
+  function handleDelete() {
+    if (!exercise) return;
+    Alert.alert(
+      labels.exercises.detail.deleteConfirmTitle,
+      labels.exercises.detail.deleteConfirmMessage,
+      [
+        { text: labels.common.cancel, style: "cancel" },
+        {
+          text: labels.common.delete,
+          style: "destructive",
+          onPress: () => {
+            deleteExercise.mutate(exercise.id, {
+              onSuccess: () => router.back(),
+            });
+          },
+        },
+      ]
+    );
+  }
+
+  function handleAddVariant() {
+    const label = variantLabel.trim();
+    if (!label) return;
+    createVariant.mutate(
+      { label, linkedExerciseId },
+      {
+        onSuccess: () => {
+          setVariantLabel("");
+          setLinkedExerciseId(null);
+          setVariantsOpen(false);
+        },
+      }
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
+        <ScreenHeader
+          title={labels.exercises.title}
+          left={<BackButton onPress={() => router.back()} />}
+        />
+        <View style={styles.centered}>
+          <ActivityIndicator color={theme.text} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!exercise) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
+        <ScreenHeader
+          title={labels.exercises.title}
+          left={<BackButton onPress={() => router.back()} />}
+        />
+        <View style={styles.centered}>
+          <Text style={[styles.muted, { color: theme.textSecondary }]}>
+            {labels.exercises.empty}
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const steps =
+    exercise.instructionSteps.length > 0
+      ? exercise.instructionSteps
+      : exercise.instructions
+        ? [exercise.instructions]
+        : [];
+
+  return (
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
+      <ScreenHeader
+        title={exercise.name}
+        left={<BackButton onPress={() => router.back()} />}
+        right={
+          <FavoriteButton
+            active={exercise.isFavorite}
+            onPress={() =>
+              toggleFavorite.mutate({
+                exerciseId: exercise.id,
+                next: !exercise.isFavorite,
+              })
+            }
+          />
+        }
+      />
+
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={[styles.media, { backgroundColor: theme.surface }]}>
+          {gif.uri ? (
+            <Image source={{ uri: gif.uri }} style={styles.gif} contentFit="contain" />
+          ) : (
+            <View style={styles.mediaPlaceholder}>
+              <Ionicons name="image-outline" size={40} color={theme.textSecondary} />
+              <Text style={[styles.muted, { color: theme.textSecondary }]}>
+                {labels.exercises.detail.mediaPlaceholder}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.badges}>
+          <Pill label={exercise.bodyPart} />
+          <Pill label={exercise.equipment} />
+          <Pill label={labels.exercises.tracking[exercise.trackingType]} />
+        </View>
+
+        <Card style={styles.metadata}>
+          <MetadataRow label={labels.exercises.filterValues.type} value={exercise.type} />
+          <MetadataRow label={labels.exercises.filterValues.target} value={exercise.target} />
+          {exercise.secondaryMuscles.length > 0 ? (
+            <MetadataRow
+              label={labels.exercises.filterValues.muscle}
+              value={exercise.secondaryMuscles.join(", ")}
+            />
+          ) : null}
+        </Card>
+
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            {labels.exercises.detail.instructions}
+          </Text>
+          {steps.length > 0 ? (
+            steps.map((step, index) => (
+              <View key={`${index}-${step}`} style={styles.step}>
+                <Text style={[styles.stepNumber, { color: theme.textSecondary }]}>{index + 1}</Text>
+                <Text style={[styles.stepText, { color: theme.text }]}>{step}</Text>
+              </View>
+            ))
+          ) : (
+            <Text style={[styles.muted, { color: theme.textSecondary }]}>
+              {labels.exercises.detail.noInstructions}
+            </Text>
+          )}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            {labels.exercises.detail.variants}
+          </Text>
+          {variants.length > 0 ? (
+            variants.map((variant) => (
+              <View key={variant.id} style={[styles.variantRow, { borderColor: theme.border }]}>
+                <Text style={[styles.variantLabel, { color: theme.text }]}>{variant.label}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={labels.common.delete}
+                  onPress={() => deleteVariant.mutate(variant.id)}
+                  style={styles.variantDelete}
+                >
+                  <Ionicons name="trash-outline" size={20} color={theme.textSecondary} />
+                </Pressable>
+              </View>
+            ))
+          ) : (
+            <Text style={[styles.muted, { color: theme.textSecondary }]}>
+              {labels.exercises.detail.noVariants}
+            </Text>
+          )}
+          <Button
+            label={labels.exercises.detail.addVariant}
+            variant="secondary"
+            onPress={() => setVariantsOpen(true)}
+          />
+        </View>
+
+        {isCustom ? (
+          <View style={styles.section}>
+            <Button
+              label={labels.common.edit}
+              variant="secondary"
+              onPress={() => router.push(`/exercise/${exercise.id}/edit`)}
+            />
+            <Button
+              label={labels.common.delete}
+              variant="text"
+              onPress={handleDelete}
+              loading={deleteExercise.isPending}
+            />
+          </View>
+        ) : (
+          <Text style={[styles.muted, { color: theme.textSecondary }]}>
+            {labels.exercises.detail.catalogReadOnly}
+          </Text>
+        )}
+      </ScrollView>
+
+      <BottomSheet
+        visible={variantsOpen}
+        onClose={() => setVariantsOpen(false)}
+        title={labels.exercises.detail.addVariant}
+      >
+        <LabeledInput
+          label={labels.exercises.form.name}
+          value={variantLabel}
+          onChangeText={(value) => {
+            setVariantLabel(value);
+            setLinkedExerciseId(null);
+          }}
+          placeholder={labels.exercises.detail.variantPlaceholder}
+        />
+        {suggestions.length > 0 ? (
+          <View style={styles.suggestions}>
+            <Text style={[styles.suggestionTitle, { color: theme.textSecondary }]}>
+              {labels.exercises.detail.variantSuggestions}
+            </Text>
+            <View style={styles.suggestionPills}>
+              {suggestions.slice(0, 8).map((suggestion) => (
+                <Pill
+                  key={suggestion.id}
+                  label={suggestion.label}
+                  selected={linkedExerciseId === suggestion.id}
+                  onPress={() => {
+                    setVariantLabel(suggestion.label);
+                    setLinkedExerciseId(linkedExerciseId === suggestion.id ? null : suggestion.id);
+                  }}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+        <Button
+          label={labels.exercises.detail.variantAdd}
+          onPress={handleAddVariant}
+          loading={createVariant.isPending}
+          disabled={variantLabel.trim().length === 0}
+        />
+      </BottomSheet>
+    </SafeAreaView>
+  );
+}
+
+function BackButton({ onPress }: { onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={labels.common.close}
+      onPress={onPress}
+      style={styles.back}
+    >
+      <Ionicons name="chevron-back" size={24} color={theme.text} />
+    </Pressable>
+  );
+}
+
+function MetadataRow({ label, value }: { label: string; value: string }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.metadataRow}>
+      <Text style={[styles.metadataLabel, { color: theme.textSecondary }]}>{label}</Text>
+      <Text style={[styles.metadataValue, { color: theme.text }]} numberOfLines={2}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1 },
+  centered: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: Spacing.four,
+  },
+  back: {
+    width: MinTouchTarget,
+    height: MinTouchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  content: {
+    padding: Spacing.three,
+    gap: Spacing.four,
+    paddingBottom: Spacing.six,
+  },
+  media: {
+    height: 240,
+    borderRadius: 16,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  gif: {
+    width: "100%",
+    height: "100%",
+  },
+  mediaPlaceholder: {
+    alignItems: "center",
+    gap: Spacing.two,
+    padding: Spacing.three,
+  },
+  badges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.two,
+  },
+  metadata: {
+    gap: Spacing.three,
+  },
+  metadataRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: Spacing.three,
+  },
+  metadataLabel: {
+    fontSize: FontSizes.sm,
+  },
+  metadataValue: {
+    flex: 1,
+    textAlign: "right",
+    fontSize: FontSizes.sm,
+    fontWeight: 600,
+  },
+  section: {
+    gap: Spacing.two,
+  },
+  sectionTitle: {
+    fontSize: FontSizes.lg,
+    fontWeight: 700,
+  },
+  step: {
+    flexDirection: "row",
+    gap: Spacing.three,
+    alignItems: "flex-start",
+  },
+  stepNumber: {
+    width: 20,
+    fontSize: FontSizes.md,
+    fontWeight: 700,
+    fontVariant: ["tabular-nums"],
+    textAlign: "right",
+  },
+  stepText: {
+    flex: 1,
+    fontSize: FontSizes.md,
+    lineHeight: 22,
+  },
+  variantRow: {
+    minHeight: MinTouchTarget,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  variantLabel: {
+    flex: 1,
+    fontSize: FontSizes.md,
+  },
+  variantDelete: {
+    width: MinTouchTarget,
+    height: MinTouchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  muted: {
+    fontSize: FontSizes.sm,
+    lineHeight: 20,
+    textAlign: "center",
+  },
+  suggestions: {
+    gap: Spacing.two,
+  },
+  suggestionTitle: {
+    fontSize: FontSizes.sm,
+    fontWeight: 600,
+  },
+  suggestionPills: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.two,
+  },
+});

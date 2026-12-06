@@ -861,16 +861,26 @@ décisions. Aucun code fonctionnel.
 ## 13. Journal
 
 - [x] Étape 1 — Analyse et cadrage
-- [ ] Étape 2 — Socle UI, navigation et nettoyage
-- [ ] Étape 3 — Contrats partagés
-- [ ] Étape 4 — Fondation SQLite
-- [ ] Étape 5 — Catalogue, normalisation et médias
-- [ ] Étape 6 — API de synchronisation
-- [ ] Étape 7 — Moteur de sync mobile
-- [ ] Étape 8 — Ouverture hors ligne et reprise
-- [ ] Étape 9 — Exercices, favoris et médias
+- [x] Étape 2 — Socle UI, navigation et nettoyage
+- [x] Étape 3 — Contrats partagés
+- [x] Étape 4 — Fondation SQLite
+- [x] Étape 5 — Catalogue, normalisation et médias
+- [x] Étape 6 — API de synchronisation
+- [x] Étape 7 — Moteur de sync mobile
+- [x] Étape 8 — Ouverture hors ligne et reprise
+- [x] Étape 9 — Exercices, favoris et médias (liste, recherche, filtres, détail,
+  variantes, création/édition perso, favoris, cache média ; l'écran Historique reste
+  volontairement vide à cette étape)
 - [ ] Étape 10 — Modèles de séance
 - [ ] Étape 11 — Boucles et Accueil
 - [ ] Étape 12 — Déroulé de séance
 - [ ] Étape 13 — Historique et calendrier
 - [ ] Étape 14 — Finitions et contrôle qualité
+
+### Journal — 2026-12-06, socle mobile
+
+Livré sur `feat/mobile-foundation` : SQLite (migrations, repositories, file de sync),
+authentification tolérante au hors-ligne, moteur push/pull LWW, thème noir et blanc,
+design system, navigation à 4 onglets, onglet Exercices complet, cache média avec
+épinglage/LRU, tests unitaires mobiles et `docs/TESTS.md`. Décisions et écarts :
+D-037 à D-042 dans `DECISIONS.md`.

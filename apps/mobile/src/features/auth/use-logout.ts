@@ -1,24 +1,32 @@
-import {
-  useMutation,
-  type UseMutationOptions,
-  type UseMutationResult,
-} from "@tanstack/react-query";
-import { logout } from "../../api/endpoints/auth.api";
-import { authStore } from "../../store/auth.store";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-export function useLogout(
-  options?: UseMutationOptions<void, Error, void>
-): UseMutationResult<void, Error, void> {
-  return useMutation<void, Error, void>({
-    mutationFn: logout,
-    ...options,
-    onSuccess: async (data, variables, onMutateResult, context): Promise<void> => {
-      await authStore.clearTokens();
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
+import { logout as requestLogout } from "../../api/endpoints/auth.api";
+import { clearDatabase, getDatabase } from "@/db/database";
+import { clearSession } from "@/store/session.store";
+
+/**
+ * Ends the session. When `eraseLocalData` is true (the user confirmed the
+ * warning about unsynced operations) every local table is cleared, so the
+ * next account cannot see the previous user's data.
+ */
+export function useLogout() {
+  const queryClient = useQueryClient();
+
+  return useMutation<void, Error, { eraseLocalData: boolean }>({
+    mutationFn: async ({ eraseLocalData }) => {
+      try {
+        await requestLogout();
+      } catch {
+        // Offline logout must still work: tokens are cleared locally below.
+      }
+      if (eraseLocalData) {
+        const db = await getDatabase();
+        await clearDatabase(db);
+      }
+      await clearSession();
     },
-    onError: async (error, variables, onMutateResult, context): Promise<void> => {
-      await authStore.clearTokens();
-      await options?.onError?.(error, variables, onMutateResult, context);
+    onSettled: () => {
+      queryClient.clear();
     },
   });
 }

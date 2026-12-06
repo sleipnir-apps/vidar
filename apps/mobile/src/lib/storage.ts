@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 
 const ACCESS_TOKEN_KEY = "auth_token";
 const REFRESH_TOKEN_KEY = "auth_refresh_token";
+const USER_KEY = "auth_user";
 
 // expo-secure-store has no web implementation (it throws on web), so on web we
 // use localStorage. The refresh token only needs to be persisted on native
@@ -50,8 +51,15 @@ export const tokenStorage = {
     if (Platform.OS === "web") return;
     await storage.setItem(REFRESH_TOKEN_KEY, token);
   },
+  async getUser(): Promise<string | null> {
+    return storage.getItem(USER_KEY);
+  },
+  async setUser(value: string): Promise<void> {
+    await storage.setItem(USER_KEY, value);
+  },
   async clearAll(): Promise<void> {
     await storage.removeItem(ACCESS_TOKEN_KEY);
+    await storage.removeItem(USER_KEY);
     if (Platform.OS !== "web") {
       await storage.removeItem(REFRESH_TOKEN_KEY);
     }
