@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hasaneyldrm/exercises-dataset/blob/main/data/exercises.fr.schema.json",
+  "title": "Exercices (dataset français)",
+  "description": "Schéma de data/exercises.fr.json — un tableau d'exercices de musculation avec toutes les métadonnées et instructions en français.",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/exercise"
+  },
+  "$defs": {
+    "steps": {
+      "type": "array",
+      "description": "Instructions découpées en étapes ordonnées, en français.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "exercise": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identifiant numérique unique, complété à 4 chiffres (ex. \"0001\").",
+          "pattern": "^[0-9]{4}$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nom complet de l'exercice en français (ex. \"relevé de buste 3/4\").",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "description": "Type d'exercice, en français.",
+          "enum": [
+            "à vérifier",
+            "cardio",
+            "équilibre",
+            "étirement",
+            "force",
+            "mobilité",
+            "puissance"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "description": "Catégorie de partie du corps, en français. Reprend la valeur de body_part.",
+          "minLength": 1
+        },
+        "body_part": {
+          "type": "string",
+          "description": "Partie du corps ciblée, en français.",
+          "enum": [
+            "avant-bras",
+            "bas des jambes",
+            "cardio",
+            "cou",
+            "dos",
+            "haut des bras",
+            "haut des jambes",
+            "poitrine",
+            "taille",
+            "épaules"
+          ]
+        },
+        "equipment": {
+          "type": "string",
+          "description": "Matériel nécessaire, en français (ex. \"haltère\", \"poids du corps\").",
+          "minLength": 1
+        },
+        "instructions": {
+          "type": "string",
+          "description": "Instructions complètes, en français, sous forme d'une seule chaîne.",
+          "minLength": 1
+        },
+        "instruction_steps": {
+          "$ref": "#/$defs/steps",
+          "description": "Les mêmes instructions découpées en un tableau ordonné d'étapes, en français."
+        },
+        "muscle_group": {
+          "type": "string",
+          "description": "Groupe musculaire synergiste principal, en français.",
+          "minLength": 1
+        },
+        "secondary_muscles": {
+          "type": "array",
+          "description": "Muscles supplémentaires sollicités, en français.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "target": {
+          "type": "string",
+          "description": "Muscle cible principal, en français (ex. \"abdominaux\", \"biceps\").",
+          "minLength": 1
+        },
+        "media_id": {
+          "type": "string",
+          "description": "Référence d'origine du média (ex. \"2gPfomN\").",
+          "minLength": 1
+        },
+        "image": {
+          "type": "string",
+          "description": "Chemin vers la vignette 180x180 (ex. \"images/0001-2gPfomN.jpg\").",
+          "pattern": "^images/.+\\.(jpg|jpeg|png)$"
+        },
+        "gif_url": {
+          "type": "string",
+          "description": "Chemin vers l'animation GIF 180x180 (ex. \"videos/0001-2gPfomN.gif\").",
+          "pattern": "^videos/.+\\.gif$"
+        },
+        "attribution": {
+          "type": "string",
+          "description": "Mention de copyright des médias.",
+          "minLength": 1
+        },
+        "created_at": {
+          "type": "string",
+          "description": "Horodatage ISO 8601 de création de l'enregistrement.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type",
+        "category",
+        "body_part",
+        "equipment",
+        "instructions",
+        "instruction_steps",
+        "muscle_group",
+        "secondary_muscles",
+        "target",
+        "media_id",
+        "image",
+        "gif_url",
+        "attribution",
+        "created_at"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
