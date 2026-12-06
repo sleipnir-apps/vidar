@@ -8,12 +8,13 @@ import { env } from "../config/env";
 const rateLimitOptions: RateLimitPluginOptions = {
   max: env.RATE_LIMIT_MAX,
   timeWindow: env.RATE_LIMIT_WINDOW,
-  errorResponseBuilder: (_request: FastifyRequest, context: errorResponseBuilderContext) => ({
+  errorResponseBuilder: (request: FastifyRequest, context: errorResponseBuilderContext) => ({
     error: {
       code: "RATE_LIMITED" as const,
       message: `Too many requests. Retry after ${context.after}.`,
       details: [] as unknown[],
     },
+    requestId: String(request.id),
   }),
 };
 

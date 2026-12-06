@@ -1,0 +1,216 @@
+import { describe, expect, it } from "bun:test";
+import {
+  ExerciseFiltersSchema,
+  RoutineDataSchema,
+  SessionDataSchema,
+  SyncPushInputSchema,
+  UpdateCustomExerciseInputSchema,
+  UpdateExerciseVariantInputSchema,
+  WorkoutTemplateDataSchema,
+} from "../index";
+
+const templateBlock = {
+  id: "block-1",
+  kind: "single" as const,
+  rounds: 1,
+  exercises: [
+    {
+      id: "exercise-1",
+      exerciseId: "0001",
+      note: null,
+      restSec: 60,
+      fallbackVariantId: null,
+      sets: [
+        {
+          id: "set-1",
+          kind: "work" as const,
+          target: { reps: 10, weightKg: 20, durationSec: null, distanceM: null },
+        },
+      ],
+    },
+  ],
+};
+
+const session = {
+  templateId: null,
+  routineId: null,
+  status: "in_progress" as const,
+  startedAt: "2025-01-01T10:00:00.000Z",
+  finishedAt: null,
+  countedInRoutine: false,
+  snapshot: { templateId: null, name: "Free session", blocks: [] },
+  performed: [],
+  notes: null,
+  restEndsAt: null,
+};
+
+describe("ExerciseFiltersSchema", () => {
+  it("applies defaults and parses booleans from query strings", () => {
+    const filters = ExerciseFiltersSchema.parse({ includeDuplicates: "true" });
+    expect(filters).toMatchObject({
+      source: "all",
+      includeDuplicates: true,
+      page: 1,
+      limit: 20,
+    });
+  });
+
+  it("rejects unknown sources and oversized pages", () => {
+    expect(ExerciseFiltersSchema.safeParse({ source: "other" }).success).toBe(false);
+    expect(ExerciseFiltersSchema.safeParse({ limit: "101" }).success).toBe(false);
+  });
+});
+
+describe("partial update schemas", () => {
+  it("does not re-apply defaults to omitted fields", () => {
+    const parsed = UpdateCustomExerciseInputSchema.parse({ name: "New name" });
+    expect(parsed).toEqual({ name: "New name" });
+
+    const variant = UpdateExerciseVariantInputSchema.parse({ label: "Close grip" });
+    expect(variant).toEqual({ label: "Close grip" });
+  });
+});
+
+describe("WorkoutTemplateDataSchema", () => {
+  it("accepts a valid single block", () => {
+    expect(
+      WorkoutTemplateDataSchema.safeParse({ name: "Push", blocks: [templateBlock] }).success
+    ).toBe(true);
+  });
+
+  it("rejects a single block with several exercises or rounds", () => {
+    const several = {
+      ...templateBlock,
+      exercises: [templateBlock.exercises[0], templateBlock.exercises[0]],
+    };
+    expect(WorkoutTemplateDataSchema.safeParse({ name: "Push", blocks: [several] }).success).toBe(
+      false
+    );
+    expect(
+      WorkoutTemplateDataSchema.safeParse({
+        name: "Push",
+        blocks: [{ ...templateBlock, rounds: 3 }],
+      }).success
+    ).toBe(false);
+  });
+
+  it("rejects a superset with a single exercise", () => {
+    expect(
+      WorkoutTemplateDataSchema.safeParse({
+        name: "Push",
+        blocks: [{ ...templateBlock, kind: "superset" }],
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe("RoutineDataSchema", () => {
+  it("applies defaults and accepts a valid cursor", () => {
+    const parsed = RoutineDataSchema.parse({ name: "Loop", templateIds: ["t1"] });
+    expect(parsed).toMatchObject({ status: "active", isCyclic: false, nextIndex: 0 });
+  });
+
+  it("rejects a nextIndex outside the template list", () => {
+    expect(
+      RoutineDataSchema.safeParse({
+        name: "Loop",
+        templateIds: ["t1"],
+        nextIndex: 1,
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe("SessionDataSchema", () => {
+  it("rejects a finished session without finishedAt", () => {
+    expect(SessionDataSchema.safeParse({ ...session, status: "completed" }).success).toBe(false);
+  });
+
+  it("accepts a finished session with finishedAt", () => {
+    expect(
+      SessionDataSchema.safeParse({
+        ...session,
+        status: "completed",
+        finishedAt: "2025-01-01T11:00:00.000Z",
+      }).success
+    ).toBe(true);
+  });
+
+  it("rejects a performed segment without any value", () => {
+    expect(
+      SessionDataSchema.safeParse({
+        ...session,
+        performed: [
+          {
+            blockId: "block-1",
+            blockIndex: 0,
+            exerciseId: "0001",
+            exerciseName: "Bench",
+            position: 0,
+            variantId: null,
+            note: null,
+            sets: [
+              {
+                id: "set-1",
+                kind: "work",
+                segments: [
+                  {
+                    variantId: null,
+                    reps: null,
+                    weightKg: null,
+                    durationSec: null,
+                    distanceM: null,
+                  },
+                ],
+                feeling: null,
+                rpe: null,
+                completedAt: null,
+              },
+            ],
+          },
+        ],
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe("SyncPushInputSchema", () => {
+  it("accepts an operation and defaults deletedAt to null", () => {
+    const parsed = SyncPushInputSchema.parse({
+      clientId: "device-1",
+      operations: [
+        {
+          operationId: "op-1",
+          entityType: "exerciseFavorite",
+          entityId: "favorite-1",
+          action: "create",
+          updatedAt: "2025-01-01T10:00:00.000Z",
+          payload: { exerciseId: "0001", createdAt: "2025-01-01T09:00:00.000Z" },
+        },
+      ],
+    });
+
+    expect(parsed.operations[0]?.deletedAt).toBeNull();
+  });
+
+  it("rejects an empty batch and an unknown entity", () => {
+    expect(SyncPushInputSchema.safeParse({ clientId: "device-1", operations: [] }).success).toBe(
+      false
+    );
+    expect(
+      SyncPushInputSchema.safeParse({
+        clientId: "device-1",
+        operations: [
+          {
+            operationId: "op-2",
+            entityType: "unknown",
+            entityId: "x",
+            action: "update",
+            updatedAt: "2025-01-01T10:00:00.000Z",
+            payload: {},
+          },
+        ],
+      }).success
+    ).toBe(false);
+  });
+});

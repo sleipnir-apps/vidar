@@ -1,4 +1,7 @@
 import { afterAll, beforeAll } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { MongoMemoryServer } from "mongodb-memory-server";
 
 let mongoServer: MongoMemoryServer | undefined;
@@ -13,6 +16,7 @@ beforeAll(async () => {
   process.env["LOG_LEVEL"] = "fatal";
   process.env["RATE_LIMIT_MAX"] = "10000";
   process.env["CORS_ORIGINS"] = "http://localhost:8081";
+  process.env["MEDIA_DIR"] = mkdtempSync(join(tmpdir(), "vidar-test-media-"));
 });
 
 afterAll(async () => {

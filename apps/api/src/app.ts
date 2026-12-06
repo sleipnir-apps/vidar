@@ -4,16 +4,21 @@ import { API_PREFIX } from "./config/api-prefix";
 import { registerCors } from "./plugins/cors";
 import { registerErrorHandler } from "./plugins/error-handler";
 import { registerMongoDB } from "./plugins/mongodb";
+import { registerMedia } from "./plugins/media";
 import { registerRateLimit } from "./plugins/rate-limit";
 import { registerSwagger } from "./plugins/swagger";
 import { healthRoutes, rootHealthRoutes } from "./modules/health/health.route";
 import { registerAuth } from "./plugins/auth";
 import { authRoutes } from "./modules/auth/auth.routes";
 import { adminRoutes } from "./modules/admin/admin.routes";
-import { itemRoutes } from "./modules/items/item.routes";
+import { exerciseRoutes } from "./modules/exercises/exercise.routes";
+import { variantRoutes } from "./modules/exercises/variant.routes";
+import { syncRoutes } from "./modules/sync/sync.routes";
+import { exportRoutes } from "./modules/export/export.routes";
 
 export async function buildApp() {
   const app = Fastify({
+    bodyLimit: env.BODY_LIMIT_BYTES,
     logger: {
       level: env.LOG_LEVEL,
       ...(env.NODE_ENV === "development" && {
@@ -47,7 +52,11 @@ export async function buildApp() {
       await api.register(healthRoutes);
       await api.register(authRoutes);
       await api.register(adminRoutes);
-      await api.register(itemRoutes);
+      await api.register(exerciseRoutes);
+      await api.register(variantRoutes);
+      await api.register(syncRoutes);
+      await api.register(exportRoutes);
+      await api.register(registerMedia);
     },
     { prefix: API_PREFIX }
   );

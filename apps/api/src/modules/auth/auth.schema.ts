@@ -1,18 +1,26 @@
 import {
   apiErrorResponseSchema,
   authResponseSchema,
+  CLIENT_PLATFORM_HEADER_SCHEMA,
   EXAMPLES,
   userDtoSchema,
 } from "../../lib/swagger/components";
+
+const REFRESH_DELIVERY_DESCRIPTION =
+  "How the refresh token is delivered depends on `X-Client-Platform`: native clients get it in the body, " +
+  "web clients get it as the `refresh_token` httpOnly cookie (and therefore do not see it in this response).";
 
 // POST /auth/register
 export const registerRouteSchema = {
   tags: ["Auth"],
   summary: "Register a new user",
   description:
-    "Creates a new user account, hashes the password (bcrypt), and returns the user along with a JWT access token.",
+    "Creates a new user account, hashes the password (bcrypt), and returns the user along with a JWT access token. " +
+    REFRESH_DELIVERY_DESCRIPTION,
+  headers: CLIENT_PLATFORM_HEADER_SCHEMA,
   body: {
     type: "object",
+    description: "Registration payload: unique email, public display name and password.",
     required: ["email", "displayName", "password"],
     properties: {
       email: {
@@ -39,7 +47,8 @@ export const registerRouteSchema = {
   },
   response: {
     201: {
-      description: "User created. Returns the user and a JWT access token.",
+      description:
+        "User created. Returns the user, a JWT access token, and — for native clients — a refresh token.",
       ...authResponseSchema,
     },
     400: {
@@ -57,9 +66,13 @@ export const registerRouteSchema = {
 export const loginRouteSchema = {
   tags: ["Auth"],
   summary: "Login",
-  description: "Authenticates a user with email + password and returns a JWT access token.",
+  description:
+    "Authenticates a user with email + password and returns a JWT access token. " +
+    REFRESH_DELIVERY_DESCRIPTION,
+  headers: CLIENT_PLATFORM_HEADER_SCHEMA,
   body: {
     type: "object",
+    description: "Login credentials.",
     required: ["email", "password"],
     properties: {
       email: {
@@ -78,7 +91,8 @@ export const loginRouteSchema = {
   },
   response: {
     200: {
-      description: "Authenticated. Returns the user and a JWT access token.",
+      description:
+        "Authenticated. Returns the user, a JWT access token, and — for native clients — a refresh token.",
       ...authResponseSchema,
     },
     400: {
@@ -125,39 +139,30 @@ export const refreshRouteSchema = {
   body: {
     // Web clients send no body (the refresh token travels via the cookie), so
     // accept an empty/null body in addition to { refreshToken }.
+    description:
+      "Optional for web clients (the refresh token travels in the httpOnly cookie); required for native clients.",
     type: ["object", "null"],
     properties: {
       refreshToken: {
         type: "string",
         description:
           "Required by native clients (stored in expo-secure-store). Web clients omit it — the token is read from the cookie.",
-        example: EXAMPLES.token,
+        example: EXAMPLES.refreshToken,
       },
     },
   },
-  headers: {
-    type: "object",
-    properties: {
-      "X-Client-Platform": {
-        type: "string",
-        enum: ["web", "mobile", "native", "ios", "android"],
-        description:
-          "Tells the server how to return the new refresh token: `web` → httpOnly cookie, `mobile`/`native` → JSON body.",
-        example: "web",
-      },
-    },
-  },
+  headers: CLIENT_PLATFORM_HEADER_SCHEMA,
   response: {
     200: {
       description: "New access token (+ new refresh token in the body for native clients).",
       type: "object",
       required: ["accessToken"],
       properties: {
-        accessToken: { type: "string", example: EXAMPLES.token },
+        accessToken: { type: "string", example: EXAMPLES.accessToken },
         refreshToken: {
           type: "string",
-          description: "Only present for native clients (web receives it via cookie).",
-          example: EXAMPLES.token,
+          description: "Only present for native clients (web receives it via the cookie).",
+          example: EXAMPLES.refreshToken,
         },
       },
     },

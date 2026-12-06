@@ -24,20 +24,3 @@ export async function seedUser(
     role: overrides.role ?? "user",
   };
 }
-
-export async function seedItem(
-  app: FastifyInstance,
-  userId: string,
-  overrides: { title?: string; status?: "active" | "archived" } = {}
-) {
-  const result = await app.db.collection("items").insertOne({
-    title: overrides.title ?? "Test Item",
-    description: "A test item",
-    status: overrides.status ?? "active",
-    ownerId: userId,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  });
-
-  return { id: result.insertedId.toString() };
-}

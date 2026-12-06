@@ -26,7 +26,9 @@ COPY packages/contracts packages/contracts
 COPY apps/api apps/api
 
 ENV NODE_ENV=production
+ENV MEDIA_DIR=/data/media
+RUN mkdir -p /data/media
 EXPOSE 3000
 
-# Bun runs TypeScript natively, no build step needed
-CMD ["bun", "run", "apps/api/src/server.ts"]
+# Migrations + catalog import + HTTP server. Bun runs TypeScript natively.
+CMD ["bun", "run", "apps/api/src/start.ts"]

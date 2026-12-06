@@ -15,6 +15,9 @@ out
 **/.expo
 **/expo-env.d.ts
 
+# API media volume (populated at runtime, mounted as a Docker volume)
+**/.media
+
 # Environment files (secrets are injected at runtime / build args)
 .env
 .env.*
