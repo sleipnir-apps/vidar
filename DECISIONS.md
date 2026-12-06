@@ -526,12 +526,15 @@ persos dans les facettes.
 
 ## D-044 — Build web : wasm Metro et en-têtes COOP/COEP
 **Date** : 2026-12-06
-**Décision** : `apps/mobile/metro.config.js` ajoute `wasm` aux extensions d'assets et
+**Décision** : `apps/mobile/metro.config.js` ajoute `wasm` aux extensions d'assets,
 pose les en-têtes `Cross-Origin-Embedder-Policy: credentialless` et
-`Cross-Origin-Opener-Policy: same-origin` sur le serveur de développement. La cible
-prioritaire reste Android ; le web sert de cible secondaire de vérification.
+`Cross-Origin-Opener-Policy: same-origin` sur le serveur de développement, et désactive
+le lazy bundling (`EXPO_NO_METRO_LAZY=1`). La cible prioritaire reste Android ; le web
+sert de cible secondaire de vérification.
 **Pourquoi** : `expo-sqlite` charge son build web (alpha) via un worker qui importe un
 module WebAssembly. Sans ces réglages, Metro échoue au bundle avec
 « Worker chunk not found » (et le worker exige `SharedArrayBuffer`, donc COOP/COEP).
+En mode lazy, le worker n'est pas ajouté au graphe lors du rendu statique des routes
+web, ce qui déclenche la même assertion ; l'export (non lazy) fonctionnait déjà.
 **Alternative** : exclure expo-sqlite du web avec un adaptateur factice — le web
 n'aurait alors aucune base locale, contrairement au reste de l'app.

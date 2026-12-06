@@ -1,6 +1,11 @@
 // Learn more https://docs.expo.dev/guides/customizing-metro/
 const { getDefaultConfig } = require("expo/metro-config");
 
+// Metro's lazy bundling omits the expo-sqlite web worker from the graph, then
+// the serializer fails with "Worker chunk not found" during web static rendering.
+// Disable lazy bundling for this project (read by Expo CLI at startup).
+process.env.EXPO_NO_METRO_LAZY = "1";
+
 /** @type {import('expo/metro-config').MetroConfig} */
 const config = getDefaultConfig(__dirname);
 
