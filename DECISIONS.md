@@ -48,6 +48,20 @@ idempotent.
 et il n'y a pas de risque de désynchronisation entre un journal et l'état réel. Une
 entité modifiée plusieurs fois hors ligne n'est envoyée qu'une fois, dans son dernier
 état.
+**En clair** : il y a deux façons de concevoir une file de synchronisation.
+1. *Journal d'opérations* : chaque action est écrite dans une file (« créer la séance
+   X », « modifier la série Y »), puis rejouée dans l'ordre. Si tu modifies la même
+   série dix fois hors ligne, la file contient dix opérations ; si une échoue ou est
+   rejouée, il faut gérer l'ordre et les doublons, et la file peut diverger des
+   données réelles.
+2. *État par ligne* (notre choix) : chaque ligne (séance, modèle, exercice…) porte une
+   colonne `sync_state` valant `pending`, `synced` ou `error`. Quand le réseau
+   revient, on envoie toutes les lignes `pending` dans leur état actuel ; le serveur
+   les enregistre par identifiant (UUID), en remplaçant l'ancienne version. Dix
+   modifications hors ligne = une seule ligne envoyée, dans son état final.
+   Renvoyer deux fois le même lot ne crée aucun doublon : c'est ce qu'on appelle
+   « rejouable et idempotent ». Il n'y a pas de file séparée à maintenir : la file,
+   c'est l'ensemble des lignes `pending`.
 **Alternatives écartées** : table d'opérations avec rejeu séquentiel (complexité et
 doublons sans gain).
 
@@ -58,6 +72,16 @@ serveur) ; le curseur est le couple `(serverUpdatedAt, id)` encodé en base64.
 **Pourquoi** : l'`updatedAt` client peut être dans le futur, dans le passé ou identique
 entre deux entités ; il ne peut pas servir de curseur fiable. Le couple
 horodatage + identifiant assure un ordre total et stable sans compteur global.
+**En clair** : au lieu de redemander tout le catalogue et tout l'historique à chaque
+synchronisation, le client garde un **signet** (le curseur). Le serveur date chaque
+écriture avec sa propre horloge (`serverUpdatedAt`) et le client retient le dernier
+signet reçu, par exemple `2026-12-06T10:15:00.123Z|a1b2-uuid`. Au prochain pull, il
+demande « tout ce qui est après ce signet ». C'est comme un marque-page dans un livre.
+Pourquoi ajouter l'identifiant ? Parce que deux écritures peuvent avoir lieu dans la
+même milliseconde : avec le seul horodatage, l'une des deux pourrait être sautée. Le
+couple (horodatage, identifiant) donne un ordre strict. Le serveur horodate parce que
+l'horloge d'un téléphone peut être fausse ; l'`updatedAt` du client ne sert qu'à
+départager les conflits, pas à paginer.
 **Alternatives écartées** : compteur séquentiel par utilisateur (écriture
 supplémentaire, contention), curseur uniquement temporel (pertes/duplications à la
 milliseconde).
@@ -71,17 +95,18 @@ si elle est plus récente.
 d'horloge décalée entre appareils est accepté pour un usage personnel.
 **Alternatives écartées** : fusion champ par champ, horloge serveur comme arbitre.
 
-## D-007 — Surcharge du type de suivi par utilisateur
-**Date** : 2026-12-06
-**Décision** : le `tracking_type` du catalogue est calculé à l'import ; l'utilisateur
-peut le modifier via une entité `exercise_overrides` (userId + exercice + type). Le
-document catalogue reste en lecture seule côté client.
-**Pourquoi** : le cahier des charges indique un type « calculé à l'import, modifiable »
-alors que le catalogue est en lecture seule. La surcharge par utilisateur concilie les
-deux sans permettre à un utilisateur de modifier le catalogue partagé.
-**Alternatives écartées** : édition globale du catalogue (réservée à l'admin, écrase
-les choix des autres), champ modifiable directement sur l'exercice (viole la lecture
-seule).
+## D-007 — Type de suivi du catalogue en lecture seule
+**Date** : 2026-12-06 (révisée après retour utilisateur)
+**Décision** : le `tracking_type` du catalogue est calculé à l'import et n'est pas
+modifiable dans l'application. Aucune table de surcharge par utilisateur n'est créée.
+Une correction éventuelle d'une mauvaise détection se fait dans le script d'import,
+via une petite table explicite `id → type` (les cas connus), puis un réimport. Les
+exercices créés par l'utilisateur, eux, ont un `tracking_type` éditable.
+**Pourquoi** : choix de l'utilisateur de ne pas ajouter cette fonctionnalité pour
+l'instant. Cela supprime une entité de synchronisation et un écran de réglage. La
+correction par réimport reste possible sans redéploiement de l'app.
+**Alternatives écartées** : surcharge par utilisateur (`exercise_overrides`),
+édition directe du catalogue côté client.
 
 ## D-008 — Médias servis par l'API, cache disque côté client
 **Date** : 2026-12-06
@@ -99,8 +124,18 @@ requis par SQLite web.
 **Pourquoi** : une seule couche de données et un vrai offline sur le web. Le support
 web d'`expo-sqlite` est documenté comme alpha ; Android et iOS restent la cible
 principale et le web est vérifié en fin de projet.
+**En clair** : le template déploie aussi une version web de l'app. Dans un navigateur,
+`expo-sqlite` fait tourner SQLite compilé en WebAssembly et range la base dans le
+stockage privé du navigateur (OPFS). Pour des raisons de sécurité, les navigateurs
+n'autorisent ce stockage que sur une page servie avec deux en-têtes HTTP particuliers
+(`Cross-Origin-Opener-Policy` et `Cross-Origin-Embedder-Policy`). Sans eux, la base
+locale ne fonctionne pas sur le web. Il suffit de les ajouter à la configuration nginx
+du front. Le mot « alpha » signifie que le support web est jeune et peut avoir des
+bugs ; Android et iOS, eux, sont stables. Si tu ne comptes jamais utiliser la version
+web, on peut au contraire l'exclure du périmètre et afficher un message « application
+mobile uniquement ». Par défaut, je garde le web fonctionnel mais secondaire.
 **Alternatives écartées** : adaptateur IndexedDB spécifique au web (double
-implémentation et double couverture de tests).
+implémentation et double couverture de tests), abandon du web (à décider si besoin).
 
 ## D-010 — Ouverture de l'app tolérante au réseau absent
 **Date** : 2026-12-06
@@ -184,3 +219,12 @@ migrations du template sont conservés.
 **Pourquoi** : code de démonstration hors domaine ; le laisser exposerait un endpoint
 public inutile et brouillerait les conventions. Le module reste consultable dans
 l'historique Git.
+**En clair** : le template dont part le projet contient une petite fonctionnalité de
+démonstration appelée « Items » (une liste de tâches générique). Elle sert uniquement
+à montrer comment brancher une route API, un schéma Zod, un écran et des tests. Elle
+n'a rien à voir avec la musculation : elle ajoute un onglet « Items », des routes
+`/items` et du code mort une fois le vrai domaine en place. La proposition est de la
+retirer au moment où on pose la nouvelle navigation ; tout le reste du template
+(authentification, admin, santé, migrations) est conservé, et le code supprimé reste
+visible dans l'historique Git. Si tu préfères la garder comme bac à sable, dis-le et
+on la laisse.

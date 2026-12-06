@@ -59,7 +59,6 @@ Colonnes de synchronisation communes à toutes les entités synchronisées :
 | Table | Rôle |
 |---|---|
 | `exercises` | Catalogue (lecture seule, `owner_id NULL`) + exercices persos (`owner_id = userId`). Champs du dataset + `tracking_type`. |
-| `exercise_overrides` | Surcharge par utilisateur du `tracking_type` d'un exercice du catalogue. |
 | `exercise_variants` | Variantes : liées à un exercice proche ou libellé libre. |
 | `workout_templates` | Séances modèles. Blocs (simple / superset / circuit) stockés en JSON, métadonnées en colonnes. |
 | `routines` | Boucles : nom, statut (`active` / `archived`), `is_cyclic`, liste ordonnée de modèles, curseur `next_index`. Une seule boucle active (invariant client). |
@@ -121,8 +120,9 @@ long). Le DTO expose un chemin relatif que le client résout avec l'URL de l'API
   3. matériel `poids du corps` → `bodyweight_reps` (charge signée : lest positif,
      assistance négative) ;
   4. sinon → `weight_reps`.
-- Le `tracking_type` du catalogue reste modifiable par l'utilisateur via
-  `exercise_overrides` (le catalogue lui-même reste en lecture seule).
+- Le `tracking_type` du catalogue est calculé à l'import et reste en lecture seule
+  dans l'app. Une correction se fait dans le script d'import (table explicite
+  `id → type` pour les cas connus), puis réimport.
 - Les exercices persos suivent les mêmes champs et le même calcul par défaut, le
   `tracking_type` étant directement éditable.
 
@@ -192,7 +192,7 @@ Chaque étape se termine par : résumé, commit Conventionnel, attente de valida
 ### Étape 8 — Écrans exercices
 - **Contenu** : liste avec recherche et filtres (partie du corps, matériel, type),
   détail (média avec cache disque, instructions, étapes, historique), création et
-  édition d'exercices persos, variantes, surcharge du type de suivi.
+  édition d'exercices persos, variantes.
 - **Critère** : parcours complet catalogue → détail → variante, fonctionnel hors ligne
   après sync.
 
