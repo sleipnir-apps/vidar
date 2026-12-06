@@ -99,3 +99,9 @@ EXPO_PUBLIC_API_URL=http://10.0.2.2:3000 bun run start   # puis « a » pour And
 - La suppression d'un modèle référencé par une boucle est refusée plutôt que compensée.
 - Le seed `seed:dev` écrit dans MongoDB pour le compte le plus ancien (ou l'email
   fourni) et refuse `NODE_ENV=production` ; les séances portent `[SEED-DEV]`.
+- Sur le web, l'OPFS n'autorise qu'un seul onglet à ouvrir la base à la fois. Un second
+  onglet affiche l'écran « Base locale indisponible » ; fermer l'autre onglet puis
+  réessayer suffit.
+- En développement uniquement, le refresh web utilise aussi le corps de la réponse et
+  `sessionStorage`, car une page `localhost` et une API sur IP LAN sont cross-site et
+  le cookie `SameSite=Lax` n'y est jamais envoyé. La production reste cookie-only.

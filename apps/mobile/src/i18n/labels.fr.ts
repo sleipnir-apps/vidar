@@ -32,6 +32,11 @@ export const labels = {
     discard: "Abandonner",
     keepEditing: "Continuer l'édition",
   },
+  database: {
+    unavailableTitle: "Base locale indisponible",
+    unavailableMessage:
+      "Ferme les autres onglets de l'application (une seule base peut être ouverte à la fois), puis réessaie. Si le problème persiste, recharge la page.",
+  },
   tabs: {
     home: "Accueil",
     training: "Entraînement",

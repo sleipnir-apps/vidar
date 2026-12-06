@@ -7,6 +7,7 @@ import { ActivityIndicator, View } from "react-native";
 import { useAppBootstrap, useSessionRuntime } from "@/hooks/use-app-bootstrap";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useTheme } from "@/hooks/use-theme";
+import { DatabaseGate } from "@/components/database-gate";
 import { AppProviders } from "@/lib/app-providers";
 import { useSession } from "@/store/session.store";
 import { useThemeMode } from "@/store/theme.store";
@@ -30,7 +31,7 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
-  const ready = useAppBootstrap();
+  const { ready, databaseError, retryDatabase } = useAppBootstrap();
   const systemScheme = useColorScheme();
   const mode = useThemeMode();
   const theme = useTheme();
@@ -55,6 +56,10 @@ export default function RootLayout() {
         <ActivityIndicator color={theme.text} />
       </View>
     );
+  }
+
+  if (databaseError) {
+    return <DatabaseGate onRetry={retryDatabase} />;
   }
 
   const navigationTheme = {

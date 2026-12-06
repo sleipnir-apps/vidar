@@ -88,7 +88,9 @@ export default function ExercisesScreen() {
 
   useEffect(() => {
     if (!userId) return;
-    void getDatabase().then((db) => ensureCatalogSynced(db, userId));
+    void getDatabase()
+      .then((db) => ensureCatalogSynced(db, userId))
+      .catch(() => undefined);
   }, [userId, online]);
 
   useEffect(() => {

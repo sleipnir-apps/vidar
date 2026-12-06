@@ -744,3 +744,17 @@ et `SameSite=None` exige HTTPS. Le repli évite de casser l'authentification web
 sans dégrader la production.
 **Alternative** : servir le web depuis l'hôte de l'API en dev (contrainte manuelle),
 ou passer toute l'API locale en HTTPS avec un certificat auto-signé.
+
+## D-062 — Écran global quand la base web est verrouillée
+
+**Date** : 2026-12-06
+**Décision** : `useAppBootstrap` expose l'échec d'ouverture de SQLite ; l'application
+affiche un écran plein avec un message français et « Réessayer » (rechargement de la
+page sur le web, réouverture native ailleurs) au lieu de laisser chaque écran échouer.
+**Pourquoi** : l'OPFS n'autorise qu'un seul handle d'accès par origine. Un second
+onglet, un Fast Refresh ou un worker resté ouvert provoque
+`NoModificationAllowedError`, qui remontait en rejet non géré et laissait l'interface
+dans un état incohérent. Un point d'entrée unique rend le diagnostic et la reprise
+explicites.
+**Alternative** : gérer l'erreur écran par écran (dupliqué, et l'accueil ou
+l'entraînement restaient cassés sans message).
