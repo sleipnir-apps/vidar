@@ -730,3 +730,17 @@ connexion orpheline rendent le démarrage robuste après un reload ou une instan
 précédente encore ouverte.
 **Alternative** : traiter tous les 4xx comme réseau (boucle infinie de refresh) ou
 relancer les migrations à chaque échec sans fermer l'ancienne connexion.
+
+## D-061 — Repli de développement pour le refresh web cross-site
+
+**Date** : 2026-12-06
+**Décision** : hors production, l'API renvoie aussi `refreshToken` dans le corps des
+réponses web, et le client web le garde en `sessionStorage` pour l'envoyer au refresh.
+En production, la réponse web ne contient que `accessToken` et seul le cookie
+`HttpOnly` transporte le refresh token.
+**Pourquoi** : en dev, la page web (`localhost:8081`) et l'API (`192.168.x.x:3000`)
+sont cross-site ; un cookie `SameSite=Lax` n'est jamais joint à un `fetch` cross-site,
+et `SameSite=None` exige HTTPS. Le repli évite de casser l'authentification web locale
+sans dégrader la production.
+**Alternative** : servir le web depuis l'hôte de l'API en dev (contrainte manuelle),
+ou passer toute l'API locale en HTTPS avec un certificat auto-signé.

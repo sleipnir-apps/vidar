@@ -135,12 +135,12 @@ async function performRefresh(): Promise<RefreshOutcome> {
       return endSession();
     }
 
-    const body = isWeb ? undefined : JSON.stringify({ refreshToken });
+    const body = refreshToken ? JSON.stringify({ refreshToken }) : undefined;
 
     const response = await fetch(`${env.apiUrl}${API_PREFIX}/auth/refresh`, {
       method: "POST",
       headers: {
-        ...(isWeb ? {} : { "Content-Type": "application/json" }),
+        ...(body ? { "Content-Type": "application/json" } : {}),
         "X-Client-Platform": CLIENT_PLATFORM,
       },
       body,

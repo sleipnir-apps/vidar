@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import bcrypt from "bcryptjs";
 import type { LoginInput, RegisterInput, AuthResponse, RefreshResponse } from "@template/contracts";
 import { AppError } from "../../lib/errors/AppError";
+import { env } from "../../config/env";
 import type { JwtPayload } from "../../plugins/auth";
 import { appRefreshJwt } from "../../plugins/auth";
 
@@ -168,6 +169,11 @@ export class AuthService {
     // the body. The route handler is responsible for actually setting the cookie.
     if (!this.fastify.wantsRefreshInBody(request)) {
       this.fastify.setRefreshCookie(reply, refreshToken);
+      if (env.NODE_ENV !== "production") {
+        // Dev-only fallback: a local web client is cross-site with the API and
+        // therefore cannot send the SameSite=Lax cookie back.
+        return { accessToken, refreshToken };
+      }
       return { accessToken };
     }
     return { accessToken, refreshToken };

@@ -117,12 +117,14 @@ describe("Auth routes", () => {
       });
 
       expect(res.statusCode).toBe(200);
-      expect(res.json().refreshToken).toBeUndefined();
-
       const header = setCookies(res).find((value) => value.startsWith("refresh_token="));
       expect(header).toBeString();
       expect(header).toContain(`Path=${API_PREFIX}/auth`);
       expect(header).toContain("HttpOnly");
+
+      // Outside production, the body also carries it so a cross-site local web
+      // client (localhost page + LAN API) can refresh without the Lax cookie.
+      expect(res.json().refreshToken).toBeString();
     });
 
     it("retourne 401 avec un mauvais mot de passe", async () => {
@@ -225,9 +227,27 @@ describe("Auth routes", () => {
 
       expect(res.statusCode).toBe(200);
       expect(res.json().accessToken).toBeString();
+      expect(res.json().refreshToken).toBeString();
       // Rotation: the response carries a new cookie for the web client.
       expect(refreshCookie(setCookies(res))).toBeString();
       expect(refreshCookie(setCookies(res))).not.toBe(cookie);
+    });
+
+    it("accepte le refresh token du corps pour un web local en développement", async () => {
+      const user = await seedUser(app, { email: "webdev@example.com" });
+      const { refreshToken } = app.signTokens({ id: user.id, email: user.email, role: user.role });
+
+      const res = await app.inject({
+        method: "POST",
+        url: `${API_PREFIX}/auth/refresh`,
+        headers: WEB_HEADERS,
+        payload: { refreshToken },
+      });
+
+      expect(res.statusCode).toBe(200);
+      // The dev fallback returns the rotated token in the body as well.
+      expect(res.json().refreshToken).toBeString();
+      expect(res.json().refreshToken).not.toBe(refreshToken);
     });
 
     it("retourne 401 si le refresh token est révoqué", async () => {

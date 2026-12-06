@@ -16,7 +16,7 @@ Résultats au 2026-12-06 :
 
 - `bun run lint` : 0 erreur, 0 avertissement (contrats, API, mobile).
 - `bun run typecheck` : 0 erreur (contrats, API, mobile).
-- `bun run test` : 21 tests contrats + 96 tests API + 70 tests mobile, 0 échec.
+- `bun run test` : 21 tests contrats + 97 tests API + 70 tests mobile, 0 échec.
 
 Les tests mobiles utilisent `bun:sqlite` en mémoire derrière la même interface que
 `expo-sqlite`, donc migrations et repositories sont exercés sans appareil.
@@ -42,8 +42,8 @@ et des séances (`loopEntryId` exige `loopId`, séance finie avec `endedAt`, etc
 Côté API, les tests existants de `sync.test.ts` continuent de couvrir push/pull, les
 conflits LWW, l'idempotence et l'isolation entre utilisateurs ; aucun endpoint n'a été
 ajouté. `auth.test.ts` couvre en plus la livraison web du refresh token (cookie
-`HttpOnly` scopé sur `/api/v1/auth`, absent du corps) et son renouvellement avec
-rotation depuis ce cookie.
+`HttpOnly` scopé sur `/api/v1/auth`, présent dans le corps uniquement hors production)
+et son renouvellement avec rotation, par cookie comme par corps.
 
 ## 2. Scénario manuel (10 étapes)
 

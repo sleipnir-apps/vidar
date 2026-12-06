@@ -39,16 +39,22 @@ export const tokenStorage = {
     await storage.setItem(ACCESS_TOKEN_KEY, token);
   },
   /**
-   * Refresh token is only stored on native (in expo-secure-store). On web the
-   * refresh token travels via an httpOnly cookie managed by the browser, so we
-   * never persist it client-side.
+   * Refresh token storage: expo-secure-store on native, sessionStorage on web.
+   * In production the web API never puts the token in the body, so the cookie
+   * remains the only transport. In development the token is also returned in
+   * the body because localhost and the LAN API are cross-site and browsers do
+   * not send a SameSite=Lax cookie on a cross-site fetch; sessionStorage keeps
+   * that dev fallback scoped to the current tab.
    */
   async getRefreshToken(): Promise<string | null> {
-    if (Platform.OS === "web") return null;
+    if (Platform.OS === "web") return sessionStorage.getItem(REFRESH_TOKEN_KEY);
     return storage.getItem(REFRESH_TOKEN_KEY);
   },
   async setRefreshToken(token: string): Promise<void> {
-    if (Platform.OS === "web") return;
+    if (Platform.OS === "web") {
+      sessionStorage.setItem(REFRESH_TOKEN_KEY, token);
+      return;
+    }
     await storage.setItem(REFRESH_TOKEN_KEY, token);
   },
   async getUser(): Promise<string | null> {
@@ -60,7 +66,9 @@ export const tokenStorage = {
   async clearAll(): Promise<void> {
     await storage.removeItem(ACCESS_TOKEN_KEY);
     await storage.removeItem(USER_KEY);
-    if (Platform.OS !== "web") {
+    if (Platform.OS === "web") {
+      sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+    } else {
       await storage.removeItem(REFRESH_TOKEN_KEY);
     }
   },
