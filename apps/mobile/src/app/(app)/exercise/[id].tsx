@@ -2,15 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FavoriteButton } from "@/components/favorite-button";
@@ -33,6 +25,7 @@ import {
 import { useExercise } from "@/features/exercises/use-exercises";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
+import { showAlert } from "@/lib/alert";
 
 export default function ExerciseDetailScreen() {
   const theme = useTheme();
@@ -56,7 +49,7 @@ export default function ExerciseDetailScreen() {
 
   function handleDelete() {
     if (!exercise) return;
-    Alert.alert(
+    showAlert(
       labels.exercises.detail.deleteConfirmTitle,
       labels.exercises.detail.deleteConfirmMessage,
       [

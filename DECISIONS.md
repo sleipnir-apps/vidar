@@ -551,3 +551,17 @@ le bundle se construit mais le worker échoue à l'exécution (« Bundle splitti
 required for Web Worker imports »), car la table des chemins asynchrones n'est plus
 générée. Garder `static` en production et `single` en développement — configuration
 divergente entre les deux modes, plus difficile à diagnostiquer.
+
+## D-046 — Web : médias en blob mémoire et alertes via window
+**Date** : 2026-12-06
+**Décision** : sur web, `media-cache.service.web.ts` remplace le cache disque par un
+`fetch` authentifié (jeton d'accès, refresh unique sur 401) converti en URL `blob:`
+gardée en mémoire pour la session. `Alert.alert`, non implémenté par
+react-native-web, est remplacé par `showAlert` (window.alert / window.confirm).
+**Pourquoi** : `expo-file-system` ne télécharge pas de fichiers dans le navigateur, et
+les médias de l'API exigent `Authorization` qu'une balise `<img>` ne peut pas envoyer.
+Les URL blob conservent l'animation des GIF et évitent un cache persistant inutile en
+développement web.
+**Alternative** : autoriser un jeton en query string sur `/media` (surface d'attaque
+supplémentaire) ou un cache IndexedDB (complexité non justifiée pour une cible
+secondaire).

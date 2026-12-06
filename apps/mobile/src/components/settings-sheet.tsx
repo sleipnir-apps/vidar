@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { getDatabase } from "@/db/database";
 import { SettingsRepository } from "@/data/settings.repository";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
+import { showAlert } from "@/lib/alert";
 import { syncNow } from "@/sync/sync-scheduler";
 import { useNetwork } from "@/store/network.store";
 import { useSession } from "@/store/session.store";
@@ -71,7 +72,7 @@ export function SettingsSheet({ visible, onClose }: SettingsSheetProps) {
     };
 
     if (status.pending > 0) {
-      Alert.alert(labels.settings.logoutUnsyncedTitle, labels.settings.logoutUnsyncedMessage, [
+      showAlert(labels.settings.logoutUnsyncedTitle, labels.settings.logoutUnsyncedMessage, [
         { text: labels.common.cancel, style: "cancel" },
         { text: labels.settings.logoutErase, style: "destructive", onPress: confirm },
       ]);

@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { SettingsSheet } from "@/components/settings-sheet";
@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { FontSizes, MinTouchTarget, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
+import { showAlert } from "@/lib/alert";
 
 export default function HomeScreen() {
   const theme = useTheme();
@@ -49,7 +50,7 @@ export default function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={labels.home.createAction}
-          onPress={() => Alert.alert(labels.home.createAction, labels.home.createUnavailable)}
+          onPress={() => showAlert(labels.home.createAction, labels.home.createUnavailable)}
           style={({ pressed }) => [
             styles.create,
             { backgroundColor: theme.inverted },
