@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -13,11 +13,11 @@ import { useCancelSession, useSessionById } from "@/features/sessions/use-sessio
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
 import { showAlert } from "@/lib/alert";
+import { goBack } from "@/lib/navigation";
 
 /** Provisional screen for an in-progress session, and step-5 placeholder for the rest. */
 export default function SessionScreen() {
   const theme = useTheme();
-  const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const id = typeof params.id === "string" ? params.id : "";
   const { session, isLoading } = useSessionById(id);
@@ -31,7 +31,7 @@ export default function SessionScreen() {
         style: "destructive",
         onPress: () => {
           cancelSession.mutate(id, {
-            onSuccess: () => router.back(),
+            onSuccess: () => goBack("/"),
             onError: () => showAlert(labels.session.cancelError),
           });
         },
@@ -48,7 +48,7 @@ export default function SessionScreen() {
             <IconButton
               icon="chevron-back"
               accessibilityLabel={labels.common.back}
-              onPress={() => router.back()}
+              onPress={() => goBack("/")}
             />
           }
         />
@@ -68,7 +68,7 @@ export default function SessionScreen() {
             <IconButton
               icon="chevron-back"
               accessibilityLabel={labels.common.back}
-              onPress={() => router.back()}
+              onPress={() => goBack("/")}
             />
           }
         />
@@ -92,7 +92,7 @@ export default function SessionScreen() {
           <IconButton
             icon="chevron-back"
             accessibilityLabel={labels.common.back}
-            onPress={() => router.back()}
+            onPress={() => goBack("/")}
           />
         }
       />

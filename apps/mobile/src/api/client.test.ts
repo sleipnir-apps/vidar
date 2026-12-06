@@ -36,6 +36,7 @@ const sessionValues = session.values;
 
 const { refreshAccessTokenOutcome } = await import("./client");
 const { tokenStorage } = await import("@/lib/storage");
+const { authEvents } = await import("@/lib/auth-events");
 
 const originalFetch = globalThis.fetch;
 
@@ -49,6 +50,10 @@ test("web refresh sends the session token in the body and stores the rotation", 
   await tokenStorage.setRefreshToken("old-refresh");
 
   const captured: { value?: { url: string; init: RequestInit } } = {};
+  let tokenNotifications = 0;
+  const unsubscribe = authEvents.onTokensChanged(() => {
+    tokenNotifications += 1;
+  });
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     captured.value = { url: String(url), init: init ?? {} };
     return new Response(
@@ -66,9 +71,11 @@ test("web refresh sends the session token in the body and stores the rotation", 
   expect(captured.value?.init.credentials).toBe("include");
   expect((captured.value?.init.headers as Record<string, string>)["X-Client-Platform"]).toBe("web");
   expect(captured.value?.init.body).toBe(JSON.stringify({ refreshToken: "old-refresh" }));
+  expect(tokenNotifications).toBe(1);
 
   expect(await tokenStorage.getRefreshToken()).toBe("new-refresh");
   expect(await tokenStorage.getAccessToken()).toBe("new-access");
+  unsubscribe();
 });
 
 test("web refresh still calls the API without a local token (cookie path)", async () => {

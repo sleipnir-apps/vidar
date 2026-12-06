@@ -26,6 +26,7 @@ import { useExercise } from "@/features/exercises/use-exercises";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
 import { showAlert } from "@/lib/alert";
+import { goBack } from "@/lib/navigation";
 
 export default function ExerciseDetailScreen() {
   const theme = useTheme();
@@ -59,7 +60,7 @@ export default function ExerciseDetailScreen() {
           style: "destructive",
           onPress: () => {
             deleteExercise.mutate(exercise.id, {
-              onSuccess: () => router.back(),
+              onSuccess: () => goBack("/exercises"),
             });
           },
         },
@@ -87,7 +88,7 @@ export default function ExerciseDetailScreen() {
       <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
         <ScreenHeader
           title={labels.exercises.title}
-          left={<BackButton onPress={() => router.back()} />}
+          left={<BackButton onPress={() => goBack("/exercises")} />}
         />
         <View style={styles.centered}>
           <ActivityIndicator color={theme.text} />
@@ -101,7 +102,7 @@ export default function ExerciseDetailScreen() {
       <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
         <ScreenHeader
           title={labels.exercises.title}
-          left={<BackButton onPress={() => router.back()} />}
+          left={<BackButton onPress={() => goBack("/exercises")} />}
         />
         <View style={styles.centered}>
           <Text style={[styles.muted, { color: theme.textSecondary }]}>
@@ -123,7 +124,7 @@ export default function ExerciseDetailScreen() {
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
       <ScreenHeader
         title={exercise.name}
-        left={<BackButton onPress={() => router.back()} />}
+        left={<BackButton onPress={() => goBack("/exercises")} />}
         right={
           <FavoriteButton
             active={exercise.isFavorite}

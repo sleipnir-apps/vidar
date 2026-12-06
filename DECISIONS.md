@@ -772,3 +772,27 @@ refresh token et chaque refresh échoue en « Refresh token manquant », sans in
 côté client. L'avertissement transforme cette panne silencieuse en action concrète.
 **Alternative** : documenter la procédure de redémarrage seulement (l'échec reste
 silencieux et se reproduit à chaque édition).
+
+## D-064 — Retour vers un parent quand l'écran n'a pas d'historique
+
+**Date** : 2026-12-06
+**Décision** : tous les boutons retour et les navigations après action passent par
+`goBack(fallback)` (`src/lib/navigation.ts`) : si `router.canGoBack()` est faux, on
+remplace l'entrée par l'écran parent naturel (`/training`, `/exercises`, `/`, ou la
+fiche d'exercice).
+**Pourquoi** : un rafraîchissement web ou un lien direct ouvre `/template/new` sans
+entrée précédente ; `router.back()` déclenche alors `GO_BACK` non géré et l'utilisateur
+ne peut plus quitter l'écran. Le même défaut touchait les éditeurs de boucle, les
+écrans d'exercice et la séance.
+**Alternative** : conditionner chaque écran individuellement (duplication et oublis).
+
+## D-065 — Rejouer les médias après un refresh de token
+
+**Date** : 2026-12-06
+**Décision** : `authEvents` expose `onTokensChanged` / `notifyTokensChanged`, émis
+après un refresh réussi ; `useMediaUri` s'y abonne et relance son téléchargement.
+**Pourquoi** : un téléchargement d'image lancé avec un token expiré pouvait échouer
+juste après le refresh et laisser une vignette vide jusqu'au remontage du composant.
+Le service média retente déjà une fois après refresh ; l'événement couvre les courses
+où cette tentative est annulée ou échoue.
+**Alternative** : dépendre d'un compteur global d'access token (couplage plus fort).

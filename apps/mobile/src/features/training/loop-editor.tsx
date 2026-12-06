@@ -34,6 +34,7 @@ import { useTemplates } from "@/features/training/use-templates";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
 import { showAlert } from "@/lib/alert";
+import { goBack } from "@/lib/navigation";
 
 interface LoopEditorProps {
   routineId?: string;
@@ -154,7 +155,7 @@ export function LoopEditor({ routineId }: LoopEditorProps) {
     const leave = () => {
       loopDraftStore.clear();
       dirtyRef.current = false;
-      router.back();
+      goBack("/training");
     };
     if (discard || !dirty) {
       leave();
@@ -230,7 +231,7 @@ export function LoopEditor({ routineId }: LoopEditorProps) {
       loopDraftStore.clear();
       setDirty(false);
       dirtyRef.current = false;
-      router.back();
+      goBack("/training");
     };
     const onError = () => showAlert(labels.loopEditor.saveError);
 
@@ -253,7 +254,7 @@ export function LoopEditor({ routineId }: LoopEditorProps) {
             <IconButton
               icon="chevron-back"
               accessibilityLabel={labels.common.back}
-              onPress={() => router.back()}
+              onPress={() => goBack("/training")}
             />
           }
         />
@@ -273,7 +274,7 @@ export function LoopEditor({ routineId }: LoopEditorProps) {
             <IconButton
               icon="chevron-back"
               accessibilityLabel={labels.common.back}
-              onPress={() => router.back()}
+              onPress={() => goBack("/training")}
             />
           }
         />

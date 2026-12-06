@@ -167,6 +167,7 @@ async function performRefresh(): Promise<RefreshOutcome> {
       accessToken: data.accessToken,
       refreshToken: data.refreshToken,
     });
+    authEvents.notifyTokensChanged();
     return "refreshed";
   } catch {
     clearTimeout(id);

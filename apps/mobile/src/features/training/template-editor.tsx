@@ -1,4 +1,4 @@
-import { useNavigation, useRouter } from "expo-router";
+import { useNavigation } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -33,6 +33,7 @@ import {
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
 import { showAlert } from "@/lib/alert";
+import { goBack } from "@/lib/navigation";
 
 interface TemplateEditorProps {
   templateId?: string;
@@ -45,7 +46,6 @@ const EMPTY_DRAFT: WorkoutTemplateData = { name: "", note: null, blocks: [] };
 /** Full-screen workout template editor with explicit save. */
 export function TemplateEditor({ templateId, fromLoop = false }: TemplateEditorProps) {
   const theme = useTheme();
-  const router = useRouter();
   const navigation = useNavigation();
   const { template, isLoading } = useTemplate(templateId);
   const createTemplate = useCreateTemplate();
@@ -175,7 +175,7 @@ export function TemplateEditor({ templateId, fromLoop = false }: TemplateEditorP
       if (fromLoop) {
         loopDraftStore.setCreatedTemplate({ id: created.id, name: created.name });
       }
-      router.back();
+      goBack(fromLoop ? "/loop/new" : "/training");
     };
 
     if (templateId) {
@@ -196,7 +196,7 @@ export function TemplateEditor({ templateId, fromLoop = false }: TemplateEditorP
 
   function handleBack() {
     if (!dirty) {
-      router.back();
+      goBack(fromLoop ? "/loop/new" : "/training");
       return;
     }
     showAlert(labels.templateEditor.discardTitle, labels.templateEditor.discardMessage, [
@@ -206,7 +206,7 @@ export function TemplateEditor({ templateId, fromLoop = false }: TemplateEditorP
         style: "destructive",
         onPress: () => {
           dirtyRef.current = false;
-          router.back();
+          goBack(fromLoop ? "/loop/new" : "/training");
         },
       },
     ]);
@@ -221,7 +221,7 @@ export function TemplateEditor({ templateId, fromLoop = false }: TemplateEditorP
             <IconButton
               icon="chevron-back"
               accessibilityLabel={labels.common.back}
-              onPress={() => router.back()}
+              onPress={() => goBack(fromLoop ? "/loop/new" : "/training")}
             />
           }
         />

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { getDatabase } from "@/db/database";
 import { ensureMediaCached } from "@/features/media/media-cache.service";
 import type { MediaKind } from "@/data/media-cache.repository";
+import { authEvents } from "@/lib/auth-events";
 import { useNetwork } from "@/store/network.store";
 import { useSession } from "@/store/session.store";
 
@@ -25,6 +26,11 @@ export function useMediaUri(
   const { online } = useNetwork();
   const userId = user?.id ?? "";
   const [state, setState] = useState<MediaState>({ uri: null, loading: false });
+  const [tokenVersion, setTokenVersion] = useState(0);
+
+  // A download that started with an expired token fails once; retry it after
+  // the refresh instead of leaving the image blank until the row remounts.
+  useEffect(() => authEvents.onTokensChanged(() => setTokenVersion((value) => value + 1)), []);
 
   useEffect(() => {
     if (!userId || !exerciseId || !remotePath) {
@@ -56,8 +62,9 @@ export function useMediaUri(
       active = false;
       controller.abort();
     };
-    // `online` retriggers the download when connectivity returns.
-  }, [userId, exerciseId, remotePath, kind, online]);
+    // `online` retriggers the download when connectivity returns, `tokenVersion`
+    // after a token refresh.
+  }, [userId, exerciseId, remotePath, kind, online, tokenVersion]);
 
   return state;
 }
