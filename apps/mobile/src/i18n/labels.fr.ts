@@ -306,6 +306,7 @@ export const labels = {
       variantAdd: "Ajouter",
       customExercise: "Exercice personnalisé",
       catalogReadOnly: "Exercice du catalogue, non modifiable.",
+      preview: "Voir le détail de l'exercice",
       deleteConfirmTitle: "Supprimer cet exercice ?",
       deleteConfirmMessage: "L'exercice sera retiré de ta bibliothèque sur tous tes appareils.",
       mediaPlaceholder: "Illustration indisponible hors ligne.",

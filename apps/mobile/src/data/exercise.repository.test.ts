@@ -137,6 +137,43 @@ test("muscle filter accepts several muscles", async () => {
   expect(page.data.map((exercise) => exercise.id)).toEqual(["e1", "e2"]);
 });
 
+function countsByValue(values: Array<{ value: string; count: number }>): Record<string, number> {
+  return Object.fromEntries(values.map((entry) => [entry.value, entry.count]));
+}
+
+test("facet counts follow the other active filters", async () => {
+  const values = await repository.getFilterValues(USER_ID, { bodyPart: ["pectoraux"] });
+
+  expect(countsByValue(values.muscle)).toEqual({
+    pectoraux: 2,
+    triceps: 1,
+    quadriceps: 0,
+    fessiers: 0,
+  });
+  expect(countsByValue(values.equipment)).toEqual({
+    barre: 1,
+    "poids du corps": 1,
+  });
+});
+
+test("facet counts ignore the facet's own selection", async () => {
+  const values = await repository.getFilterValues(USER_ID, { bodyPart: ["jambes"] });
+
+  expect(countsByValue(values.bodyPart)).toEqual({
+    jambes: 1,
+    pectoraux: 2,
+  });
+});
+
+test("facet counts follow the search", async () => {
+  const values = await repository.getFilterValues(USER_ID, { search: "squat" });
+
+  expect(countsByValue(values.bodyPart)).toEqual({
+    jambes: 1,
+    pectoraux: 0,
+  });
+});
+
 test("list is paginated", async () => {
   const first = await repository.list(USER_ID, { page: 1, limit: 2 });
   expect(first.data).toHaveLength(2);

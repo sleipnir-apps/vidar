@@ -143,7 +143,7 @@ export type ExerciseFilterValue = z.infer<typeof ExerciseFilterValueSchema>;
 
 /**
  * Everything the filter screen needs: the distinct values of every facet and
- * how many exercises use them. Counts ignore the other selected filters.
+ * how many exercises match the other selected filters.
  */
 export const ExerciseFilterValuesResponseSchema = z.object({
   bodyPart: z.array(ExerciseFilterValueSchema),

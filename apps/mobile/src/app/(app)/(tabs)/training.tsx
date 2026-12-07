@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ActionSheetContent, type ActionSheetItem } from "@/components/ui/action-sheet-content";
@@ -26,6 +26,7 @@ import {
   useDuplicateTemplate,
   useTemplates,
 } from "@/features/training/use-templates";
+import { useSyncRefresh } from "@/hooks/use-sync-refresh";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
 import { showAlert } from "@/lib/alert";
@@ -68,6 +69,7 @@ function TemplatesList() {
   const { active } = useRoutines();
   const deleteTemplate = useDeleteTemplate();
   const duplicateTemplate = useDuplicateTemplate();
+  const { refreshing, onRefresh } = useSyncRefresh();
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState<WorkoutTemplateDto | null>(null);
 
@@ -143,6 +145,9 @@ function TemplatesList() {
         data={filtered}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.text} />
+        }
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="barbell-outline" size={32} color={theme.textSecondary} />
@@ -224,6 +229,7 @@ function LoopsList() {
   const { templates } = useTemplates();
   const action = useRoutineAction();
   const duplicate = useDuplicateRoutine();
+  const { refreshing, onRefresh } = useSyncRefresh();
   const [menu, setMenu] = useState<RoutineDto | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
 
@@ -310,6 +316,9 @@ function LoopsList() {
         data={data}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.text} />
+        }
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="repeat-outline" size={32} color={theme.textSecondary} />

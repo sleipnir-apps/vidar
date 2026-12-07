@@ -31,8 +31,42 @@ export interface LocalExerciseFilters {
   limit: number;
 }
 
+export type LocalExerciseFacetFilters = Omit<LocalExerciseFilters, "page" | "limit">;
+
+type FacetKey = "bodyPart" | "muscle" | "equipment" | "type" | "trackingType";
+
+const FACET_KEYS: FacetKey[] = ["bodyPart", "muscle", "equipment", "type", "trackingType"];
+
+interface SqlCondition {
+  clause: string;
+  params: Array<string | number>;
+}
+
+interface ExerciseConditions {
+  clauses: string[];
+  params: Array<string | number>;
+  facets: Record<FacetKey, SqlCondition | null>;
+}
+
 function placeholders(count: number): string {
   return Array.from({ length: count }, () => "?").join(", ");
+}
+
+function inCondition(column: string, values: string[] | undefined): SqlCondition | null {
+  if (!values?.length) return null;
+  return {
+    clause: `e.${column} IN (${placeholders(values.length)})`,
+    params: [...values],
+  };
+}
+
+function muscleCondition(values: string[] | undefined): SqlCondition | null {
+  if (!values?.length) return null;
+  const slot = placeholders(values.length);
+  return {
+    clause: `(e.target IN (${slot}) OR EXISTS (SELECT 1 FROM exercise_muscles m WHERE m.exercise_id = e.id AND m.muscle IN (${slot})))`,
+    params: [...values, ...values],
+  };
 }
 
 export interface LocalExercisePage {
@@ -82,6 +116,106 @@ export class ExerciseRepository {
   }
 
   async list(userId: string, filters: LocalExerciseFilters): Promise<LocalExercisePage> {
+    const { where, params } = this.whereFor(this.buildConditions(userId, filters));
+
+    const countRow = await this.db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM exercises e WHERE ${where}`,
+      params
+    );
+    const total = countRow?.count ?? 0;
+    const offset = (filters.page - 1) * filters.limit;
+
+    const rows = await this.db.getAllAsync<ExerciseRow>(
+      `SELECT e.*,
+        EXISTS(
+          SELECT 1 FROM exercise_favorites f
+          WHERE f.exercise_id = e.id AND f.user_id = ? AND f.deleted_at IS NULL
+        ) AS is_favorite
+       FROM exercises e
+       WHERE ${where}
+       ORDER BY e.name COLLATE NOCASE ASC, e.id ASC
+       LIMIT ? OFFSET ?`,
+      [userId, ...params, filters.limit, offset]
+    );
+
+    return {
+      data: rows.map(rowToExercise),
+      total,
+      totalPages: Math.max(1, Math.ceil(total / filters.limit)),
+    };
+  }
+
+  /**
+   * Offline facet values and counts. A facet's counts are computed with the
+   * other active filters applied (its own selection is excluded), so picking
+   * "taille" shows how many matching exercises each muscle has. Every known
+   * value stays listed, with a count of 0 when the filters exclude it.
+   */
+  async getFilterValues(
+    userId: string,
+    filters: LocalExerciseFacetFilters = {}
+  ): Promise<ExerciseFilterValuesResponse> {
+    const conditions = this.buildConditions(userId, filters);
+    const knownValues = `e.deleted_at IS NULL AND (e.source = 'catalog' OR e.user_id = ?)`;
+
+    const countForColumn = (column: string, exclude?: FacetKey): Promise<FilterValueRow[]> => {
+      const { where, params } = this.whereFor(conditions, exclude);
+      return this.db.getAllAsync<FilterValueRow>(
+        `SELECT v.value AS value, COALESCE(c.count, 0) AS count
+           FROM (
+             SELECT DISTINCT e.${column} AS value FROM exercises e
+             WHERE ${knownValues}
+           ) v
+           LEFT JOIN (
+             SELECT e.${column} AS value, COUNT(*) AS count FROM exercises e
+             WHERE ${where}
+             GROUP BY e.${column}
+           ) c ON c.value = v.value
+           ORDER BY v.value COLLATE NOCASE`,
+        [userId, ...params]
+      );
+    };
+
+    const { where: muscleWhere, params: muscleParams } = this.whereFor(conditions, "muscle");
+
+    const [bodyParts, equipments, targets, types, tracking, muscles] = await Promise.all([
+      countForColumn("body_part", "bodyPart"),
+      countForColumn("equipment", "equipment"),
+      countForColumn("target"),
+      countForColumn("type", "type"),
+      countForColumn("tracking_type", "trackingType"),
+      this.db.getAllAsync<FilterValueRow>(
+        `SELECT v.value AS value, COALESCE(c.count, 0) AS count
+           FROM (
+             SELECT DISTINCT m.muscle AS value
+             FROM exercise_muscles m
+             JOIN exercises e ON e.id = m.exercise_id
+             WHERE ${knownValues}
+           ) v
+           LEFT JOIN (
+             SELECT m.muscle AS value, COUNT(DISTINCT e.id) AS count
+             FROM exercise_muscles m
+             JOIN exercises e ON e.id = m.exercise_id
+             WHERE ${muscleWhere}
+             GROUP BY m.muscle
+           ) c ON c.value = v.value
+           ORDER BY v.value COLLATE NOCASE`,
+        [userId, ...muscleParams]
+      ),
+    ]);
+
+    return {
+      bodyPart: bodyParts,
+      equipment: equipments,
+      target: targets,
+      muscle: muscles,
+      type: types,
+      trackingType: tracking,
+    };
+  }
+
+  /** Shared base clauses (visibility, search, favorites) and per-facet clauses. */
+  private buildConditions(userId: string, filters: LocalExerciseFacetFilters): ExerciseConditions {
     const clauses = ["e.deleted_at IS NULL"];
     const params: Array<string | number> = [];
 
@@ -110,29 +244,7 @@ export class ExerciseRepository {
         params.push(needle);
       }
     }
-    if (filters.bodyPart?.length) {
-      clauses.push(`e.body_part IN (${placeholders(filters.bodyPart.length)})`);
-      params.push(...filters.bodyPart);
-    }
-    if (filters.muscle?.length) {
-      const slot = placeholders(filters.muscle.length);
-      clauses.push(
-        `(e.target IN (${slot}) OR EXISTS (SELECT 1 FROM exercise_muscles m WHERE m.exercise_id = e.id AND m.muscle IN (${slot})))`
-      );
-      params.push(...filters.muscle, ...filters.muscle);
-    }
-    if (filters.equipment?.length) {
-      clauses.push(`e.equipment IN (${placeholders(filters.equipment.length)})`);
-      params.push(...filters.equipment);
-    }
-    if (filters.type?.length) {
-      clauses.push(`e.type IN (${placeholders(filters.type.length)})`);
-      params.push(...filters.type);
-    }
-    if (filters.trackingType?.length) {
-      clauses.push(`e.tracking_type IN (${placeholders(filters.trackingType.length)})`);
-      params.push(...filters.trackingType);
-    }
+
     if (filters.favoritesOnly) {
       clauses.push(
         "EXISTS (SELECT 1 FROM exercise_favorites f WHERE f.exercise_id = e.id AND f.user_id = ? AND f.deleted_at IS NULL)"
@@ -140,83 +252,33 @@ export class ExerciseRepository {
       params.push(userId);
     }
 
-    const where = clauses.join(" AND ");
-    const countRow = await this.db.getFirstAsync<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM exercises e WHERE ${where}`,
-      params
-    );
-    const total = countRow?.count ?? 0;
-    const offset = (filters.page - 1) * filters.limit;
-
-    const rows = await this.db.getAllAsync<ExerciseRow>(
-      `SELECT e.*,
-        EXISTS(
-          SELECT 1 FROM exercise_favorites f
-          WHERE f.exercise_id = e.id AND f.user_id = ? AND f.deleted_at IS NULL
-        ) AS is_favorite
-       FROM exercises e
-       WHERE ${where}
-       ORDER BY e.name COLLATE NOCASE ASC, e.id ASC
-       LIMIT ? OFFSET ?`,
-      [userId, ...params, filters.limit, offset]
-    );
-
     return {
-      data: rows.map(rowToExercise),
-      total,
-      totalPages: Math.max(1, Math.ceil(total / filters.limit)),
+      clauses,
+      params,
+      facets: {
+        bodyPart: inCondition("body_part", filters.bodyPart),
+        muscle: muscleCondition(filters.muscle),
+        equipment: inCondition("equipment", filters.equipment),
+        type: inCondition("type", filters.type),
+        trackingType: inCondition("tracking_type", filters.trackingType),
+      },
     };
   }
 
-  /** Offline facet values and counts; the API is only used to verify them. */
-  async getFilterValues(userId: string): Promise<ExerciseFilterValuesResponse> {
-    const visible = `e.deleted_at IS NULL AND (e.source = 'catalog' OR e.user_id = ?)`;
-    const params = [userId];
-
-    const [bodyParts, equipments, targets, types, tracking, muscles] = await Promise.all([
-      this.db.getAllAsync<FilterValueRow>(
-        `SELECT e.body_part AS value, COUNT(*) AS count FROM exercises e
-          WHERE ${visible} GROUP BY e.body_part ORDER BY e.body_part COLLATE NOCASE`,
-        params
-      ),
-      this.db.getAllAsync<FilterValueRow>(
-        `SELECT e.equipment AS value, COUNT(*) AS count FROM exercises e
-          WHERE ${visible} GROUP BY e.equipment ORDER BY e.equipment COLLATE NOCASE`,
-        params
-      ),
-      this.db.getAllAsync<FilterValueRow>(
-        `SELECT e.target AS value, COUNT(*) AS count FROM exercises e
-          WHERE ${visible} GROUP BY e.target ORDER BY e.target COLLATE NOCASE`,
-        params
-      ),
-      this.db.getAllAsync<FilterValueRow>(
-        `SELECT e.type AS value, COUNT(*) AS count FROM exercises e
-          WHERE ${visible} GROUP BY e.type ORDER BY e.type COLLATE NOCASE`,
-        params
-      ),
-      this.db.getAllAsync<FilterValueRow>(
-        `SELECT e.tracking_type AS value, COUNT(*) AS count FROM exercises e
-          WHERE ${visible} GROUP BY e.tracking_type ORDER BY e.tracking_type COLLATE NOCASE`,
-        params
-      ),
-      this.db.getAllAsync<FilterValueRow>(
-        `SELECT m.muscle AS value, COUNT(DISTINCT e.id) AS count
-          FROM exercise_muscles m
-          JOIN exercises e ON e.id = m.exercise_id
-          WHERE ${visible}
-          GROUP BY m.muscle ORDER BY m.muscle COLLATE NOCASE`,
-        params
-      ),
-    ]);
-
-    return {
-      bodyPart: bodyParts,
-      equipment: equipments,
-      target: targets,
-      muscle: muscles,
-      type: types,
-      trackingType: tracking,
-    };
+  private whereFor(
+    conditions: ExerciseConditions,
+    exclude?: FacetKey
+  ): { where: string; params: Array<string | number> } {
+    const clauses = [...conditions.clauses];
+    const params = [...conditions.params];
+    for (const key of FACET_KEYS) {
+      if (key === exclude) continue;
+      const facet = conditions.facets[key];
+      if (!facet) continue;
+      clauses.push(facet.clause);
+      params.push(...facet.params);
+    }
+    return { where: clauses.join(" AND "), params };
   }
 
   /** Cheap local suggestions when `/similar` is unreachable. */

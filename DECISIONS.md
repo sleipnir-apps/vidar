@@ -875,3 +875,42 @@ React Query servait ses anciennes données. Ces quatre changements rendent la
 propagation visible sans action de l'utilisateur.
 **Alternative** : notifications temps réel (SSE/WebSocket) — plus lourd pour un besoin
 qui tolère 30 s de latence.
+
+## D-072 — Comptes de facettes adaptatifs
+
+**Date** : 2026-12-07
+**Décision** : `getFilterValues` reçoit les filtres courants et recalcule chaque
+facette en appliquant toutes les autres sélections (recherche et favoris compris),
+mais pas la facette elle-même. Toutes les valeurs connues restent listées, avec 0
+quand elles sont exclues. Le hook utilise `keepPreviousData` pour éviter le
+clignotement des pills.
+**Pourquoi** : en choisissant « taille », l'utilisateur veut voir les muscles
+réellement disponibles et des 0 explicites (abdominaux, abducteurs) plutôt que des
+comptes globaux trompeurs. Exclure la facette de son propre comptage permet
+d'ajouter ou de retirer une valeur sans voir les autres disparaître.
+**Alternative** : compter tout le catalogue (comportement précédent, faux dès qu'un
+filtre est actif).
+
+## D-073 — Détail d'exercice en surcouche
+
+**Date** : 2026-12-07
+**Décision** : cliquer sur la vignette d'un exercice (onglet Exercices et sélecteur)
+ouvre `ExercisePreviewSheet`, une `BottomSheet` posée sur l'écran courant ; le reste
+de la liste reste monté. Le texte de la ligne garde son comportement (navigation ou
+sélection).
+**Pourquoi** : l'utilisateur veut voir le GIF sans perdre sa recherche, ses filtres,
+sa position de scroll ni le brouillon de séance en cours. Une navigation aurait
+démonté ces états.
+**Alternative** : pousser `/exercise/:id` puis restaurer le scroll à la main (fragile,
+surtout dans le sélecteur qui garde une sélection en cours).
+
+## D-074 — Tirer pour rafraîchir sur les listes
+
+**Date** : 2026-12-07
+**Décision** : un hook partagé `useSyncRefresh` force un cycle de sync puis invalide
+toutes les requêtes React Query. Il alimente le `RefreshControl` des listes séances,
+boucles et historique.
+**Pourquoi** : le pull périodique de 30 s rend la synchronisation visible, mais
+l'utilisateur veut pouvoir la déclencher lui-même au moment où il regarde l'écran.
+Centraliser évite trois copies du même enchaînement.
+**Alternative** : dupliquer le gestionnaire d'état dans chaque écran.

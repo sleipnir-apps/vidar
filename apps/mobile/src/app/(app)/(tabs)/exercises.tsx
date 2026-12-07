@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { ExercisePreviewSheet } from "@/components/exercise-preview-sheet";
 import { ExerciseThumbnail } from "@/components/exercise-thumbnail";
 import { FavoriteButton } from "@/components/favorite-button";
 import { FilterSheet } from "@/components/filter-sheet";
@@ -53,13 +54,14 @@ export default function ExercisesScreen() {
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<ExerciseListFilters>({});
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [preview, setPreview] = useState<LocalExercise | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const debouncedSearch = useDebouncedValue(search, 200);
   const catalog = useCatalogProgress();
-  const { values } = useFilterValues();
   const toggleFavorite = useToggleFavorite();
 
   const exerciseFilters: ExerciseListFilters = { ...filters, search: debouncedSearch || undefined };
+  const { values } = useFilterValues(exerciseFilters);
   const {
     items,
     total,
@@ -278,10 +280,17 @@ export default function ExercisesScreen() {
             <View style={[styles.row, { borderColor: theme.border }]}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={labels.exercises.detail.preview}
+                onPress={() => setPreview(item)}
+                style={({ pressed }) => [styles.previewButton, pressed && { opacity: 0.6 }]}
+              >
+                <ExerciseThumbnail exercise={item} size={56} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
                 onPress={() => openExercise(item)}
                 style={({ pressed }) => [styles.rowMain, pressed && { opacity: 0.6 }]}
               >
-                <ExerciseThumbnail exercise={item} size={56} />
                 <View style={styles.rowText}>
                   <Text style={[styles.rowName, { color: theme.text }]} numberOfLines={2}>
                     {item.name}
@@ -309,6 +318,8 @@ export default function ExercisesScreen() {
         onChange={setFilters}
         values={values}
       />
+
+      <ExercisePreviewSheet exercise={preview} onClose={() => setPreview(null)} />
     </SafeAreaView>
   );
 }
@@ -408,6 +419,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderBottomWidth: StyleSheet.hairlineWidth,
     minHeight: 72,
+  },
+  previewButton: {
+    paddingVertical: Spacing.two,
   },
   rowMain: {
     flex: 1,

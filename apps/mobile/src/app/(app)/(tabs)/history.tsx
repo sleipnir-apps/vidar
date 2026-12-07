@@ -1,12 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ScreenHeader } from "@/components/ui/screen-header";
 import { FontSizes, MinTouchTarget, Spacing } from "@/constants/theme";
 import { formatDay, formatDayLabel, formatDuration, formatTime } from "@/domain/format";
 import { useFinishedSessions } from "@/features/sessions/use-sessions";
+import { useSyncRefresh } from "@/hooks/use-sync-refresh";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
 
@@ -14,6 +15,7 @@ export default function HistoryScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { sessions } = useFinishedSessions();
+  const { refreshing, onRefresh } = useSyncRefresh();
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
@@ -22,6 +24,9 @@ export default function HistoryScreen() {
         data={sessions}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.text} />
+        }
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="time-outline" size={32} color={theme.textSecondary} />

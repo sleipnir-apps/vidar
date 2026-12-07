@@ -16,7 +16,7 @@ Résultats au 2026-12-07 :
 
 - `bun run lint` : 0 erreur, 0 avertissement (contrats, API, mobile).
 - `bun run typecheck` : 0 erreur (contrats, API, mobile).
-- `bun run test` : 21 tests contrats + 97 tests API + 78 tests mobile, 0 échec.
+- `bun run test` : 21 tests contrats + 97 tests API + 81 tests mobile, 0 échec.
 
 Les tests mobiles utilisent `bun:sqlite` en mémoire derrière la même interface que
 `expo-sqlite`, donc migrations et repositories sont exercés sans appareil.
@@ -31,7 +31,7 @@ Les tests mobiles utilisent `bun:sqlite` en mémoire derrière la même interfac
 | `src/data/session.repository.test.ts` | instantané indépendant au démarrage, édition/suppression du modèle sans effet sur la séance, entrée de boucle figée, refus modèle absent/vide, agrégation calendrier locale (séances terminées seulement), tombstone |
 | `src/data/sync-roundtrip.test.ts` | modèle + boucle + séance créés hors ligne poussés puis tirés vers un client vierge par `pullAll`, sans opération locale créée |
 | `src/data/media-cache.repository.test.ts` | total du cache, éviction LRU, épinglage, `pinnedExerciseIds` |
-| `src/data/exercise.repository.test.ts` | normalisation accents/casse, recherche locale, filtres combinés, plusieurs valeurs par facette (OR) et combinaison entre facettes (AND), pagination |
+| `src/data/exercise.repository.test.ts` | normalisation accents/casse, recherche locale, filtres combinés, plusieurs valeurs par facette (OR) et combinaison entre facettes (AND), pagination, comptes adaptatifs (facette courante exclue de son propre comptage, recherche incluse) |
 | `src/sync/sync-queue.test.ts` | ordre de prise, fusion create/update, delete prioritaire, backoff |
 | `src/sync/sync-engine.test.ts` | rejeu d'un lot avec le même `operationId`, sans doublon |
 | `src/sync/sync-apply.test.ts` | pull paginé, curseur final, page invalide annulée, LWW |

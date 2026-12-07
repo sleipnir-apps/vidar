@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { ExercisePreviewSheet } from "@/components/exercise-preview-sheet";
 import { ExerciseThumbnail } from "@/components/exercise-thumbnail";
 import { FilterSheet } from "@/components/filter-sheet";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
@@ -41,14 +42,16 @@ export function ExercisePickerSheet({
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [filters, setFilters] = useState<ExerciseListFilters>({});
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [preview, setPreview] = useState<LocalExercise | null>(null);
   const [selected, setSelected] = useState<LocalExercise[]>([]);
   const debouncedSearch = useDebouncedValue(search, 200);
-  const { values } = useFilterValues();
-  const { items, fetchNextPage, isFetchingNextPage, isLoading } = useExercises({
+  const queryFilters: ExerciseListFilters = {
     ...filters,
     favoritesOnly: favoritesOnly || filters.favoritesOnly,
     search: debouncedSearch || undefined,
-  });
+  };
+  const { values } = useFilterValues(queryFilters);
+  const { items, fetchNextPage, isFetchingNextPage, isLoading } = useExercises(queryFilters);
 
   const selectedIds = new Set(selected.map((exercise) => exercise.id));
   const existing = new Set(existingIds);
@@ -165,32 +168,40 @@ export function ExercisePickerSheet({
             const isSelected = selectedIds.has(exercise.id);
             const isDuplicate = existing.has(exercise.id);
             return (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: isSelected }}
-                onPress={() => toggle(exercise)}
-                style={({ pressed }) => [
-                  styles.row,
-                  { borderColor: theme.border },
-                  pressed && { opacity: 0.6 },
-                ]}
-              >
-                <ExerciseThumbnail exercise={exercise} size={48} />
-                <View style={styles.rowText}>
-                  <Text style={[styles.rowName, { color: theme.text }]} numberOfLines={2}>
-                    {exercise.name}
-                  </Text>
-                  <Text style={[styles.rowMeta, { color: theme.textSecondary }]} numberOfLines={1}>
-                    {exercise.bodyPart} · {exercise.equipment}
-                    {isDuplicate ? ` · ${labels.templateEditor.pickerDuplicate}` : ""}
-                  </Text>
-                </View>
-                <Ionicons
-                  name={isSelected ? "checkbox" : "square-outline"}
-                  size={24}
-                  color={isSelected ? theme.text : theme.textSecondary}
-                />
-              </Pressable>
+              <View style={[styles.row, { borderColor: theme.border }]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={labels.exercises.detail.preview}
+                  onPress={() => setPreview(exercise)}
+                  style={({ pressed }) => [styles.previewButton, pressed && { opacity: 0.6 }]}
+                >
+                  <ExerciseThumbnail exercise={exercise} size={48} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  onPress={() => toggle(exercise)}
+                  style={({ pressed }) => [styles.rowMain, pressed && { opacity: 0.6 }]}
+                >
+                  <View style={styles.rowText}>
+                    <Text style={[styles.rowName, { color: theme.text }]} numberOfLines={2}>
+                      {exercise.name}
+                    </Text>
+                    <Text
+                      style={[styles.rowMeta, { color: theme.textSecondary }]}
+                      numberOfLines={1}
+                    >
+                      {exercise.bodyPart} · {exercise.equipment}
+                      {isDuplicate ? ` · ${labels.templateEditor.pickerDuplicate}` : ""}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name={isSelected ? "checkbox" : "square-outline"}
+                    size={24}
+                    color={isSelected ? theme.text : theme.textSecondary}
+                  />
+                </Pressable>
+              </View>
             );
           }}
         />
@@ -203,6 +214,8 @@ export function ExercisePickerSheet({
         onChange={setFilters}
         values={values}
       />
+
+      <ExercisePreviewSheet exercise={preview} onClose={() => setPreview(null)} />
     </>
   );
 }
@@ -245,6 +258,16 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     minHeight: 64,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  previewButton: {
+    paddingVertical: Spacing.one,
+  },
+  rowMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.three,
+    paddingVertical: Spacing.one,
   },
   rowText: {
     flex: 1,
