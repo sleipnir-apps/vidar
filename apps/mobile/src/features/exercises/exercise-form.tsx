@@ -54,7 +54,7 @@ function ChoiceField({ label, error, options, value, onChange }: ChoiceFieldProp
       ) : (
         <LabeledInput label={label} value={value ?? ""} onChangeText={onChange} />
       )}
-      {error ? <Text style={[styles.error, { color: theme.text }]}>{error}</Text> : null}
+      {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
     </View>
   );
 }

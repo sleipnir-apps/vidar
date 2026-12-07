@@ -796,3 +796,82 @@ juste après le refresh et laisser une vignette vide jusqu'au remontage du compo
 Le service média retente déjà une fois après refresh ; l'événement couvre les courses
 où cette tentative est annulée ou échoue.
 **Alternative** : dépendre d'un compteur global d'access token (couplage plus fort).
+
+## D-066 — Feuille de sélection : pied de page fixe et liste virtualisée
+
+**Date** : 2026-12-07
+**Décision** : `BottomSheet` accepte `footer` (rendu hors zone de défilement) et
+`scrollable={false}` pour laisser l'enfant gérer son propre défilement. Le sélecteur
+d'exercices utilise ces deux options : bouton de validation toujours visible et
+`FlatList` virtualisée avec chargement des pages suivantes en fin de liste.
+**Pourquoi** : le bouton de confirmation était en bas d'un `ScrollView` contenant
+100 lignes, donc invisible sans défilement, et les 100 vignettes téléchargeaient
+leurs images d'un coup (saturation du rate limit). La virtualisation ne monte que les
+lignes visibles et étale les téléchargements.
+**Alternative** : réduire la taille de page (les images des lignes visibles restaient
+toutes chargées) ou garder le défilement manuel (bouton toujours hors écran).
+
+## D-067 — Médias : limite dédiée et téléchargements bornés
+
+**Date** : 2026-12-07
+**Décision** : la route `/media/*` a sa propre limite de 1 200 requêtes/minute au lieu
+du budget global de l'API. Le cache média web plafonne à 6 téléchargements simultanés
+et mutualise les requêtes en vol pour un même chemin. Le cache natif conservait déjà
+sa limite de 4.
+**Pourquoi** : une liste d'exercices demande des dizaines d'images immuables ; elles
+consommaient le quota global et renvoyaient `RATE_LIMITED`, laissant des vignettes
+vides. Les fichiers étant immuables et authentifiés, une limite séparée est légitime.
+**Alternative** : désactiver complètement le rate limit sur les médias (aucune
+protection) ou augmenter le budget global (les autres routes en profiteraient).
+
+## D-068 — Rouge réservé aux champs invalides
+
+**Date** : 2026-12-07
+**Décision** : le token `danger` devient un vrai rouge (`#D92D20` clair,
+`#FF6B6B` sombre). `LabeledInput` l'utilise pour la bordure et le message d'erreur ;
+les erreurs de validation des éditeurs de séance/boucle, des blocs, des exercices et
+de l'authentification aussi.
+**Pourquoi** : les champs obligatoires vides (nom de séance, nom de boucle, séries)
+étaient signalés en noir, comme un simple texte, et passaient inaperçus. Le reste de
+l'interface reste sans couleur d'accent.
+**Alternative** : icône ou graisse supplémentaires seulement (moins immédiat).
+
+## D-069 — Filtres d'exercices multi-sélection avec recherche
+
+**Date** : 2026-12-07
+**Décision** : chaque facette (`bodyPart`, `muscle`, `equipment`, `type`,
+`trackingType`) devient un tableau : les valeurs d'une même facette sont combinées
+avec OR, les facettes entre elles avec AND. La feuille de filtres gagne un champ de
+recherche qui filtre les valeurs proposées. Les pills actives affichent et retirent
+une valeur à la fois.
+**Pourquoi** : l'utilisateur veut par exemple « pectoraux ou jambes » sans devoir
+relancer plusieurs recherches, et le catalogue contient assez de valeurs pour qu'une
+recherche dans les facettes soit nécessaire.
+**Alternative** : garder un seul choix par facette (demande explicite contraire).
+
+## D-070 — Une carte n'est plus pressable
+
+**Date** : 2026-12-07
+**Décision** : `Card` redevient une surface statique ; les cartes de l'onglet
+Entraînement rendent leur zone de texte pressable, à côté du bouton de menu.
+**Pourquoi** : sur le web, la carte pressable produisait un `<button>` contenant le
+`<button>` du menu, un HTML invalide et une erreur console. Un élément interactif ne
+doit jamais en contenir un autre.
+**Alternative** : superposer un pressable absolu derrière le contenu (fragile au
+touch et à l'accessibilité).
+
+## D-071 — Synchronisation visible entre appareils
+
+**Date** : 2026-12-07
+**Décision** : un pull qui applique des changements émet `remoteChangeEvents` et
+invalide tous les caches React Query ; le déclencheur manuel (`syncNow`) attend la fin
+du cycle en cours puis en lance un nouveau (`force`) ; le délai après une écriture
+locale passe de 2 s à 500 ms ; et un pull périodique de 30 s tourne tant que
+l'application est ouverte.
+**Pourquoi** : un exercice créé sur le web pouvait être poussé après le pull du mobile
+et n'être jamais retiré avant la prochaine action locale, alors que les deux écrans
+affichaient « synchronisé ». De plus, même une fois la base locale mise à jour,
+React Query servait ses anciennes données. Ces quatre changements rendent la
+propagation visible sans action de l'utilisateur.
+**Alternative** : notifications temps réel (SSE/WebSocket) — plus lourd pour un besoin
+qui tolère 30 s de latence.

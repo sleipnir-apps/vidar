@@ -1,4 +1,4 @@
-import type { ExerciseFilterValuesResponse, ExerciseType, TrackingType } from "@template/contracts";
+import type { ExerciseFilterValuesResponse } from "@template/contracts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
@@ -9,13 +9,14 @@ import { useSession } from "@/store/session.store";
 
 const PAGE_SIZE = 100;
 
+/** Every facet accepts several values; selected values are combined with AND. */
 export interface ExerciseListFilters {
   search?: string;
-  bodyPart?: string;
-  muscle?: string;
-  equipment?: string;
-  type?: ExerciseType;
-  trackingType?: TrackingType;
+  bodyPart?: string[];
+  muscle?: string[];
+  equipment?: string[];
+  type?: string[];
+  trackingType?: string[];
   favoritesOnly?: boolean;
 }
 

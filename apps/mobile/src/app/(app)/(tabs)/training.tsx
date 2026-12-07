@@ -163,13 +163,14 @@ function TemplatesList() {
         renderItem={({ item }) => {
           const inLoop = activeTemplateIds.has(item.id);
           return (
-            <Card
-              onPress={() => router.push(`/template/${item.id}/edit`)}
-              accessibilityLabel={item.name}
-              style={styles.card}
-            >
+            <Card style={styles.card}>
               <View style={styles.cardRow}>
-                <View style={styles.cardText}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={item.name}
+                  onPress={() => router.push(`/template/${item.id}/edit`)}
+                  style={({ pressed }) => [styles.cardText, pressed && { opacity: 0.75 }]}
+                >
                   <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>
                     {item.name}
                   </Text>
@@ -187,7 +188,7 @@ function TemplatesList() {
                       </Text>
                     </View>
                   ) : null}
-                </View>
+                </Pressable>
                 <IconButton
                   icon="ellipsis-horizontal"
                   accessibilityLabel={labels.common.more}
@@ -345,13 +346,14 @@ function LoopsList() {
           const nextEntry = item.status === "active" ? item.entries[item.cursorIndex] : null;
           const nextName = nextEntry ? templateNames.get(nextEntry.workoutTemplateId) : null;
           return (
-            <Card
-              onPress={() => router.push(`/loop/${item.id}/edit`)}
-              accessibilityLabel={item.name}
-              style={styles.card}
-            >
+            <Card style={styles.card}>
               <View style={styles.cardRow}>
-                <View style={styles.cardText}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={item.name}
+                  onPress={() => router.push(`/loop/${item.id}/edit`)}
+                  style={({ pressed }) => [styles.cardText, pressed && { opacity: 0.75 }]}
+                >
                   <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>
                     {item.name}
                   </Text>
@@ -363,7 +365,7 @@ function LoopsList() {
                       {labels.training.nextTemplate(nextName)}
                     </Text>
                   ) : null}
-                </View>
+                </Pressable>
                 {active?.id === item.id ? (
                   <Ionicons name="play-circle" size={22} color={theme.text} />
                 ) : null}

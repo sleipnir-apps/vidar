@@ -168,7 +168,7 @@ export function BlockEditorCard({
         </View>
       </View>
 
-      {error ? <Text style={[styles.error, { color: theme.text }]}>{error}</Text> : null}
+      {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
 
       {exercise ? (
         <>
@@ -231,7 +231,7 @@ export function BlockEditorCard({
           </View>
 
           {item.sets.length === 0 ? (
-            <Text style={[styles.error, { color: theme.text }]}>
+            <Text style={[styles.error, { color: theme.danger }]}>
               {labels.templateEditor.invalidSets}
             </Text>
           ) : null}
@@ -288,7 +288,7 @@ export function BlockEditorCard({
                 </View>
 
                 {setError ? (
-                  <Text style={[styles.error, { color: theme.text }]}>
+                  <Text style={[styles.error, { color: theme.danger }]}>
                     {labels.templateEditor.invalidTarget}
                   </Text>
                 ) : null}
@@ -338,7 +338,7 @@ export function BlockEditorCard({
       ) : null}
 
       {onItemError ? (
-        <Text style={[styles.error, { color: theme.text }]}>{onItemError}</Text>
+        <Text style={[styles.error, { color: theme.danger }]}>{onItemError}</Text>
       ) : null}
 
       <Button label={labels.templateEditor.removeExercise} variant="text" onPress={onRemove} />

@@ -12,11 +12,11 @@ bun run typecheck
 bun run test
 ```
 
-Résultats au 2026-12-06 :
+Résultats au 2026-12-07 :
 
 - `bun run lint` : 0 erreur, 0 avertissement (contrats, API, mobile).
 - `bun run typecheck` : 0 erreur (contrats, API, mobile).
-- `bun run test` : 21 tests contrats + 97 tests API + 74 tests mobile, 0 échec.
+- `bun run test` : 21 tests contrats + 97 tests API + 78 tests mobile, 0 échec.
 
 Les tests mobiles utilisent `bun:sqlite` en mémoire derrière la même interface que
 `expo-sqlite`, donc migrations et repositories sont exercés sans appareil.
@@ -31,12 +31,12 @@ Les tests mobiles utilisent `bun:sqlite` en mémoire derrière la même interfac
 | `src/data/session.repository.test.ts` | instantané indépendant au démarrage, édition/suppression du modèle sans effet sur la séance, entrée de boucle figée, refus modèle absent/vide, agrégation calendrier locale (séances terminées seulement), tombstone |
 | `src/data/sync-roundtrip.test.ts` | modèle + boucle + séance créés hors ligne poussés puis tirés vers un client vierge par `pullAll`, sans opération locale créée |
 | `src/data/media-cache.repository.test.ts` | total du cache, éviction LRU, épinglage, `pinnedExerciseIds` |
-| `src/data/exercise.repository.test.ts` | normalisation accents/casse, recherche locale, filtres combinés, pagination |
+| `src/data/exercise.repository.test.ts` | normalisation accents/casse, recherche locale, filtres combinés, plusieurs valeurs par facette (OR) et combinaison entre facettes (AND), pagination |
 | `src/sync/sync-queue.test.ts` | ordre de prise, fusion create/update, delete prioritaire, backoff |
 | `src/sync/sync-engine.test.ts` | rejeu d'un lot avec le même `operationId`, sans doublon |
 | `src/sync/sync-apply.test.ts` | pull paginé, curseur final, page invalide annulée, LWW |
 | `src/api/client.test.ts` | refresh web : envoi du token `sessionStorage` dans le corps, rotation conservée, repli sur le cookie sans token local, fin de session sur 401 |
-| `src/features/media/media-cache.service.web.test.ts` | téléchargement d'une image en 401 → refresh → nouvelle tentative avec le token tourné |
+| `src/features/media/media-cache.service.web.test.ts` | téléchargement d'une image en 401 → refresh → nouvelle tentative avec le token tourné, mutualisation de deux demandes concurrentes |
 
 Côté contrats, `src/schemas/domain.test.ts` couvre les formes des modèles, des boucles
 et des séances (`loopEntryId` exige `loopId`, séance finie avec `endedAt`, etc.).

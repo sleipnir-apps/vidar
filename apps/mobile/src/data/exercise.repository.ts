@@ -4,8 +4,6 @@ import {
   type CustomExerciseInput,
   type ExerciseDto,
   type ExerciseFilterValuesResponse,
-  type ExerciseType,
-  type TrackingType,
   type UpdateCustomExerciseInput,
 } from "@template/contracts";
 
@@ -22,15 +20,19 @@ import { enqueueOperation } from "@/sync/operation-writer";
 
 export interface LocalExerciseFilters {
   search?: string;
-  bodyPart?: string;
-  muscle?: string;
-  equipment?: string;
-  type?: ExerciseType;
-  trackingType?: TrackingType;
+  bodyPart?: string[];
+  muscle?: string[];
+  equipment?: string[];
+  type?: string[];
+  trackingType?: string[];
   source?: "all" | "catalog" | "custom";
   favoritesOnly?: boolean;
   page: number;
   limit: number;
+}
+
+function placeholders(count: number): string {
+  return Array.from({ length: count }, () => "?").join(", ");
 }
 
 export interface LocalExercisePage {
@@ -108,27 +110,28 @@ export class ExerciseRepository {
         params.push(needle);
       }
     }
-    if (filters.bodyPart) {
-      clauses.push("e.body_part = ?");
-      params.push(filters.bodyPart);
+    if (filters.bodyPart?.length) {
+      clauses.push(`e.body_part IN (${placeholders(filters.bodyPart.length)})`);
+      params.push(...filters.bodyPart);
     }
-    if (filters.muscle) {
+    if (filters.muscle?.length) {
+      const slot = placeholders(filters.muscle.length);
       clauses.push(
-        "(e.target = ? OR EXISTS (SELECT 1 FROM exercise_muscles m WHERE m.exercise_id = e.id AND m.muscle = ?))"
+        `(e.target IN (${slot}) OR EXISTS (SELECT 1 FROM exercise_muscles m WHERE m.exercise_id = e.id AND m.muscle IN (${slot})))`
       );
-      params.push(filters.muscle, filters.muscle);
+      params.push(...filters.muscle, ...filters.muscle);
     }
-    if (filters.equipment) {
-      clauses.push("e.equipment = ?");
-      params.push(filters.equipment);
+    if (filters.equipment?.length) {
+      clauses.push(`e.equipment IN (${placeholders(filters.equipment.length)})`);
+      params.push(...filters.equipment);
     }
-    if (filters.type) {
-      clauses.push("e.type = ?");
-      params.push(filters.type);
+    if (filters.type?.length) {
+      clauses.push(`e.type IN (${placeholders(filters.type.length)})`);
+      params.push(...filters.type);
     }
-    if (filters.trackingType) {
-      clauses.push("e.tracking_type = ?");
-      params.push(filters.trackingType);
+    if (filters.trackingType?.length) {
+      clauses.push(`e.tracking_type IN (${placeholders(filters.trackingType.length)})`);
+      params.push(...filters.trackingType);
     }
     if (filters.favoritesOnly) {
       clauses.push(

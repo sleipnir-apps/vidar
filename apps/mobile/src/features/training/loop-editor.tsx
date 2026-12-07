@@ -355,7 +355,7 @@ export function LoopEditor({ routineId }: LoopEditorProps) {
           </View>
 
           {attempted && validation.entries ? (
-            <Text style={[styles.error, { color: theme.text }]}>
+            <Text style={[styles.error, { color: theme.danger }]}>
               {labels.loopEditor.validationEntries}
             </Text>
           ) : null}

@@ -3,7 +3,8 @@
  *
  * Every screen reads colours from here through `useTheme()`; no screen may
  * hardcode a colour. There is deliberately no accent colour: states are
- * carried by icons, weights and surfaces, never by hue.
+ * carried by icons, weights and surfaces, never by hue. The only exception is
+ * `danger`, a red reserved for invalid form fields and destructive actions.
  */
 
 import "@/global.css";
@@ -52,7 +53,7 @@ export const Colors: { light: Theme; dark: Theme } = {
     backgroundSelected: "#E4E4E8",
     primary: "#000000",
     onPrimary: "#FFFFFF",
-    danger: "#000000",
+    danger: "#D92D20",
   },
   dark: {
     background: "#000000",
@@ -68,7 +69,7 @@ export const Colors: { light: Theme; dark: Theme } = {
     backgroundSelected: "#26262B",
     primary: "#FFFFFF",
     onPrimary: "#000000",
-    danger: "#FFFFFF",
+    danger: "#FF6B6B",
   },
 };
 

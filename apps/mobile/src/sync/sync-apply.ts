@@ -19,6 +19,7 @@ import { VariantRepository } from "@/data/variant.repository";
 import { WorkoutTemplateRepository } from "@/data/workout-template.repository";
 import type { SqlDatabase } from "@/db/sql-database";
 import { labels } from "@/i18n/labels.fr";
+import { remoteChangeEvents } from "@/lib/remote-change-events";
 import { ENTITY_TABLES } from "./sync-types";
 
 interface LocalVersion {
@@ -151,6 +152,7 @@ export async function pullAll(
     await new RoutineRepository(db).reconcileActiveRoutines(userId);
   });
 
+  if (applied > 0) remoteChangeEvents.emit();
   return applied;
 }
 

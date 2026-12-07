@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ExerciseThumbnail } from "@/components/exercise-thumbnail";
 import { FilterSheet } from "@/components/filter-sheet";
@@ -44,7 +44,7 @@ export function ExercisePickerSheet({
   const [selected, setSelected] = useState<LocalExercise[]>([]);
   const debouncedSearch = useDebouncedValue(search, 200);
   const { values } = useFilterValues();
-  const { items, hasMore, fetchNextPage, isFetchingNextPage, isLoading } = useExercises({
+  const { items, fetchNextPage, isFetchingNextPage, isLoading } = useExercises({
     ...filters,
     favoritesOnly: favoritesOnly || filters.favoritesOnly,
     search: debouncedSearch || undefined,
@@ -61,6 +61,17 @@ export function ExercisePickerSheet({
     );
   }
 
+  function removeFacet(key: keyof ExerciseListFilters, value: string) {
+    setFilters((current) => {
+      if (key === "favoritesOnly" || key === "search") return current;
+      const values = (current[key] ?? []).filter((item) => item !== value);
+      const next = { ...current };
+      if (values.length > 0) next[key] = values;
+      else delete next[key];
+      return next;
+    });
+  }
+
   function close() {
     setSelected([]);
     setSearch("");
@@ -74,59 +85,87 @@ export function ExercisePickerSheet({
 
   return (
     <>
-      <BottomSheet visible={visible} onClose={close} title={title}>
-        <View style={styles.searchRow}>
-          <View style={styles.searchField}>
-            <SearchField
-              value={search}
-              onChangeText={setSearch}
-              placeholder={labels.exercises.searchPlaceholder}
-            />
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={labels.exercises.filters}
-            onPress={() => setFiltersOpen(true)}
-            style={[styles.filterButton, { backgroundColor: theme.surface }]}
-          >
-            <Ionicons name="options-outline" size={20} color={theme.text} />
-          </Pressable>
-        </View>
-
-        <View style={styles.pills}>
-          <Pill
-            label={labels.templateEditor.pickerFavorites}
-            selected={favoritesOnly}
-            onPress={() => setFavoritesOnly((value) => !value)}
+      <BottomSheet
+        visible={visible}
+        onClose={close}
+        title={title}
+        scrollable={false}
+        footer={
+          <Button
+            label={`${labels.templateEditor.pickerConfirm} · ${labels.templateEditor.pickerSelected(selected.length)}`}
+            disabled={selected.length === 0}
+            onPress={confirm}
           />
-          {Object.entries(filters)
-            .filter(([, value]) => typeof value === "string" && value.length > 0)
-            .map(([key, value]) => (
-              <Pill
-                key={key}
-                label={String(value)}
-                selected
-                onPress={() => setFilters((current) => ({ ...current, [key]: undefined }))}
-                onRemove={() => setFilters((current) => ({ ...current, [key]: undefined }))}
-              />
-            ))}
-        </View>
+        }
+      >
+        <FlatList
+          data={items}
+          keyExtractor={(item) => item.id}
+          style={styles.list}
+          contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          onEndReached={fetchNextPage}
+          onEndReachedThreshold={0.5}
+          ListHeaderComponent={
+            <View style={styles.listHeader}>
+              <View style={styles.searchRow}>
+                <View style={styles.searchField}>
+                  <SearchField
+                    value={search}
+                    onChangeText={setSearch}
+                    placeholder={labels.exercises.searchPlaceholder}
+                  />
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={labels.exercises.filters}
+                  onPress={() => setFiltersOpen(true)}
+                  style={[styles.filterButton, { backgroundColor: theme.surface }]}
+                >
+                  <Ionicons name="options-outline" size={20} color={theme.text} />
+                </Pressable>
+              </View>
 
-        {isLoading ? (
-          <Text style={[styles.muted, { color: theme.textSecondary }]}>
-            {labels.common.loading}
-          </Text>
-        ) : items.length === 0 ? (
-          <Text style={[styles.muted, { color: theme.textSecondary }]}>
-            {labels.templateEditor.pickerNoResult}
-          </Text>
-        ) : (
-          items.map((exercise) => {
+              <View style={styles.pills}>
+                <Pill
+                  label={labels.templateEditor.pickerFavorites}
+                  selected={favoritesOnly}
+                  onPress={() => setFavoritesOnly((value) => !value)}
+                />
+                {(Object.entries(filters) as Array<[keyof ExerciseListFilters, unknown]>)
+                  .flatMap(([key, values]) =>
+                    Array.isArray(values) ? values.map((value: string) => ({ key, value })) : []
+                  )
+                  .map(({ key, value }) => (
+                    <Pill
+                      key={`${key}-${value}`}
+                      label={value}
+                      selected
+                      onPress={() => removeFacet(key, value)}
+                      onRemove={() => removeFacet(key, value)}
+                    />
+                  ))}
+              </View>
+            </View>
+          }
+          ListEmptyComponent={
+            <Text style={[styles.muted, { color: theme.textSecondary }]}>
+              {isLoading ? labels.common.loading : labels.templateEditor.pickerNoResult}
+            </Text>
+          }
+          ListFooterComponent={
+            isFetchingNextPage ? (
+              <Text style={[styles.muted, { color: theme.textSecondary }]}>
+                {labels.common.loading}
+              </Text>
+            ) : null
+          }
+          renderItem={({ item: exercise }) => {
             const isSelected = selectedIds.has(exercise.id);
             const isDuplicate = existing.has(exercise.id);
             return (
               <Pressable
-                key={exercise.id}
                 accessibilityRole="button"
                 accessibilityState={{ selected: isSelected }}
                 onPress={() => toggle(exercise)}
@@ -153,22 +192,7 @@ export function ExercisePickerSheet({
                 />
               </Pressable>
             );
-          })
-        )}
-
-        {hasMore ? (
-          <Button
-            label={labels.common.more}
-            variant="secondary"
-            loading={isFetchingNextPage}
-            onPress={fetchNextPage}
-          />
-        ) : null}
-
-        <Button
-          label={`${labels.templateEditor.pickerConfirm} · ${labels.templateEditor.pickerSelected(selected.length)}`}
-          disabled={selected.length === 0}
-          onPress={confirm}
+          }}
         />
       </BottomSheet>
 
@@ -184,6 +208,18 @@ export function ExercisePickerSheet({
 }
 
 const styles = StyleSheet.create({
+  list: {
+    flexShrink: 1,
+  },
+  listContent: {
+    paddingHorizontal: Spacing.three,
+    paddingBottom: Spacing.three,
+  },
+  listHeader: {
+    gap: Spacing.three,
+    paddingTop: Spacing.three,
+    paddingBottom: Spacing.three,
+  },
   searchRow: {
     flexDirection: "row",
     gap: Spacing.two,

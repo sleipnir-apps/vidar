@@ -76,3 +76,29 @@ test("a media download retries with the rotated token after a 401", async () => 
   expect(requests[2]?.authorization).toBe("Bearer fresh-access");
   expect(await tokenStorage.getRefreshToken()).toBe("refresh-2");
 });
+
+test("concurrent requests for the same media share one download", async () => {
+  await tokenStorage.setAccessToken("access");
+
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return new Response(new Blob(["image-bytes"]), { status: 200 });
+  }) as unknown as typeof fetch;
+
+  const request = {
+    userId: "user-1",
+    exerciseId: "exercise-1",
+    remotePath: "/api/v1/media/exercises/dedupe.png",
+    kind: "image" as const,
+  };
+  const [first, second] = await Promise.all([
+    ensureMediaCached({} as SqlDatabase, request),
+    ensureMediaCached({} as SqlDatabase, request),
+  ]);
+
+  expect(calls).toBe(1);
+  expect(first).toStartWith("blob:");
+  expect(second).toBe(first);
+});

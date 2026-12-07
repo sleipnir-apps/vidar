@@ -29,7 +29,13 @@ export async function registerMedia(app: FastifyInstance): Promise<void> {
 
   app.get(
     "/media/*",
-    { preValidation: [app.authenticate], schema: mediaFileRouteSchema },
+    {
+      preValidation: [app.authenticate],
+      schema: mediaFileRouteSchema,
+      // A single list screen can request dozens of immutable thumbnails at
+      // once; the global API budget must not throttle them.
+      config: { rateLimit: { max: 1200, timeWindow: "1 minute" } },
+    },
     async (request, reply) => {
       const relativePath = (request.params as { "*": string })["*"] ?? "";
       const target = resolve(env.MEDIA_DIR, relativePath);

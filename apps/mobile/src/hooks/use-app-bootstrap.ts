@@ -1,7 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 
 import { closeDatabase, getDatabase } from "@/db/database";
+import { remoteChangeEvents } from "@/lib/remote-change-events";
 import { startNetworkMonitoring } from "@/store/network.store";
 import { initSession, useSession } from "@/store/session.store";
 import { loadThemeMode } from "@/store/theme.store";
@@ -75,6 +77,16 @@ export function useAppBootstrap(): AppBootstrapState {
  */
 export function useSessionRuntime(): void {
   const { status, user } = useSession();
+  const queryClient = useQueryClient();
+
+  // A pull may have written what any open screen is displaying.
+  useEffect(
+    () =>
+      remoteChangeEvents.subscribe(() => {
+        void queryClient.invalidateQueries();
+      }),
+    [queryClient]
+  );
 
   useEffect(() => {
     if (status !== "authenticated" || !user) {

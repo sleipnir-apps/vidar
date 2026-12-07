@@ -137,13 +137,14 @@ const styles = StyleSheet.create({
     borderColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
   },
   dayNumber: {
     fontSize: FontSizes.sm,
     fontVariant: ["tabular-nums"],
   },
   dot: {
+    position: "absolute",
+    bottom: 3,
     width: 4,
     height: 4,
     borderRadius: 2,

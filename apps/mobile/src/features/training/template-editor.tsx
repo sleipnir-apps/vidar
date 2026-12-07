@@ -330,7 +330,7 @@ export function TemplateEditor({ templateId, fromLoop = false }: TemplateEditorP
           </View>
 
           {attempted && validation.general.includes("blocksRequired") ? (
-            <Text style={[styles.error, { color: theme.text }]}>
+            <Text style={[styles.error, { color: theme.danger }]}>
               {labels.templateEditor.invalidBlocks}
             </Text>
           ) : null}

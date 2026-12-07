@@ -22,6 +22,11 @@ export interface RunSyncOptions {
   isOnline: boolean;
   batchSize?: number;
   pullLimit?: number;
+  /**
+   * Wait for the current cycle, then start a fresh one. A manual refresh must
+   * not silently join a cycle that started before the trigger.
+   */
+  force?: boolean;
 }
 
 const running = new Map<string, Promise<SyncRunResult>>();
@@ -37,7 +42,10 @@ export function runSync(
     return Promise.resolve({ status: "offline", pushed: 0, pulled: 0 });
   }
   const inFlight = running.get(userId);
-  if (inFlight) return inFlight;
+  if (inFlight) {
+    if (!options.force) return inFlight;
+    return inFlight.then(() => runSync(db, userId, api, { ...options, force: false }));
+  }
 
   const cycle = executeCycle(db, userId, api, options).finally(() => {
     running.delete(userId);

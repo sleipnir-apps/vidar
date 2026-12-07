@@ -39,6 +39,7 @@ import { useSession } from "@/store/session.store";
 interface ActiveFilter {
   key: keyof ExerciseListFilters;
   label: string;
+  value?: string;
 }
 
 export default function ExercisesScreen() {
@@ -80,8 +81,9 @@ export default function ExercisesScreen() {
     ["type", labels.exercises.filterValues.type],
     ["trackingType", labels.exercises.filterValues.trackingType],
   ] as const) {
-    const value = filters[key];
-    if (value) activeFilters.push({ key, label: `${title} : ${value}` });
+    for (const value of filters[key] ?? []) {
+      activeFilters.push({ key, label: `${title} : ${value}`, value });
+    }
   }
 
   const wasRunning = useRef(false);
@@ -115,8 +117,18 @@ export default function ExercisesScreen() {
     router.push(`/exercise/${exercise.id}`);
   }
 
-  function removeFilter(key: keyof ExerciseListFilters) {
-    setFilters((current) => ({ ...current, [key]: undefined }));
+  function removeFilter(key: keyof ExerciseListFilters, value?: string) {
+    setFilters((current) => {
+      const next = { ...current };
+      if (key === "favoritesOnly" || key === "search" || value === undefined) {
+        delete next[key];
+        return next;
+      }
+      const values = (current[key] ?? []).filter((item) => item !== value);
+      if (values.length > 0) next[key] = values;
+      else delete next[key];
+      return next;
+    });
   }
 
   const firstDownload = items.length === 0 && !debouncedSearch && activeFilters.length === 0;
@@ -155,11 +167,11 @@ export default function ExercisesScreen() {
         <View style={styles.activeFilters}>
           {activeFilters.map((filter) => (
             <Pill
-              key={filter.key}
+              key={`${filter.key}-${filter.value ?? ""}`}
               label={filter.label}
               selected
-              onPress={() => removeFilter(filter.key)}
-              onRemove={() => removeFilter(filter.key)}
+              onPress={() => removeFilter(filter.key, filter.value)}
+              onRemove={() => removeFilter(filter.key, filter.value)}
             />
           ))}
           <Pressable onPress={() => setFilters({})} style={styles.resetLink}>

@@ -1,9 +1,11 @@
 import type { ExerciseFilterValuesResponse } from "@template/contracts";
+import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
+import { SearchField } from "@/components/ui/search-field";
 import { FontSizes, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
@@ -17,8 +19,10 @@ interface FilterSheetProps {
   values: ExerciseFilterValuesResponse | null;
 }
 
+type FacetKey = "bodyPart" | "muscle" | "equipment" | "type" | "trackingType";
+
 interface Facet {
-  key: "bodyPart" | "muscle" | "equipment" | "type" | "trackingType";
+  key: FacetKey;
   title: string;
   options: Array<{ value: string; count: number }>;
 }
@@ -26,6 +30,8 @@ interface Facet {
 /** Facet filters, all computed from the local database (offline capable). */
 export function FilterSheet({ visible, onClose, filters, onChange, values }: FilterSheetProps) {
   const theme = useTheme();
+  const [search, setSearch] = useState("");
+  const needle = search.trim().toLowerCase();
 
   const facets: Facet[] = [
     {
@@ -47,16 +53,50 @@ export function FilterSheet({ visible, onClose, filters, onChange, values }: Fil
     },
   ];
 
-  function setFacet(key: Facet["key"], value: string) {
-    const current = filters[key];
-    onChange({
-      ...filters,
-      [key]: current === value ? undefined : value,
-    });
+  function toggleFacet(key: FacetKey, value: string) {
+    const current = filters[key] ?? [];
+    const next = current.includes(value)
+      ? current.filter((item) => item !== value)
+      : [...current, value];
+    onChange({ ...filters, [key]: next.length > 0 ? next : undefined });
   }
 
+  function reset() {
+    setSearch("");
+    onChange({});
+  }
+
+  const visibleFacets = facets
+    .map((facet) => ({
+      ...facet,
+      options: facet.options.filter(
+        (option) => needle.length === 0 || option.value.toLowerCase().includes(needle)
+      ),
+    }))
+    .filter((facet) => facet.options.length > 0);
+
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={labels.exercises.filtersTitle}>
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      title={labels.exercises.filtersTitle}
+      footer={
+        <View style={styles.actions}>
+          <View style={styles.action}>
+            <Button label={labels.common.reset} variant="secondary" onPress={reset} />
+          </View>
+          <View style={styles.action}>
+            <Button label={labels.common.validate} onPress={onClose} />
+          </View>
+        </View>
+      }
+    >
+      <SearchField
+        value={search}
+        onChangeText={setSearch}
+        placeholder={labels.exercises.filterSearchPlaceholder}
+      />
+
       <Pill
         label={labels.exercises.favoritesOnly}
         selected={filters.favoritesOnly === true}
@@ -65,7 +105,7 @@ export function FilterSheet({ visible, onClose, filters, onChange, values }: Fil
         }
       />
 
-      {facets.map((facet) => (
+      {visibleFacets.map((facet) => (
         <View key={facet.key} style={styles.section}>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>{facet.title}</Text>
           <View style={styles.pills}>
@@ -73,16 +113,13 @@ export function FilterSheet({ visible, onClose, filters, onChange, values }: Fil
               <Pill
                 key={option.value}
                 label={`${option.value} (${option.count})`}
-                selected={filters[facet.key] === option.value}
-                onPress={() => setFacet(facet.key, option.value)}
+                selected={filters[facet.key]?.includes(option.value) ?? false}
+                onPress={() => toggleFacet(facet.key, option.value)}
               />
             ))}
           </View>
         </View>
       ))}
-
-      <Button label={labels.common.reset} variant="secondary" onPress={() => onChange({})} />
-      <Button label={labels.common.validate} onPress={onClose} />
     </BottomSheet>
   );
 }
@@ -99,5 +136,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: Spacing.two,
+  },
+  actions: {
+    flexDirection: "row",
+    gap: Spacing.two,
+  },
+  action: {
+    flex: 1,
   },
 });

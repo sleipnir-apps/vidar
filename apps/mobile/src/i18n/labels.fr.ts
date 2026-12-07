@@ -280,6 +280,7 @@ export const labels = {
     searchPlaceholder: "Rechercher un exercice",
     filters: "Filtres",
     filtersTitle: "Filtrer les exercices",
+    filterSearchPlaceholder: "Rechercher un filtre",
     favoritesOnly: "Favoris uniquement",
     empty: "Aucun exercice ne correspond à ta recherche.",
     emptyCatalog: "Le catalogue n'est pas encore disponible.",

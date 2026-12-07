@@ -92,8 +92,8 @@ test("normalized search text strips diacritics", () => {
 
 test("combined filters are ANDed", async () => {
   const page = await repository.list(USER_ID, {
-    bodyPart: "pectoraux",
-    equipment: "barre",
+    bodyPart: ["pectoraux"],
+    equipment: ["barre"],
     page: 1,
     limit: 20,
   });
@@ -102,11 +102,39 @@ test("combined filters are ANDed", async () => {
 
 test("muscle filter matches target or secondary muscles", async () => {
   const page = await repository.list(USER_ID, {
-    muscle: "triceps",
+    muscle: ["triceps"],
     page: 1,
     limit: 20,
   });
   expect(page.data.map((exercise) => exercise.id)).toEqual(["e1"]);
+});
+
+test("several values in one facet are ORed", async () => {
+  const page = await repository.list(USER_ID, {
+    bodyPart: ["pectoraux", "jambes"],
+    page: 1,
+    limit: 20,
+  });
+  expect(page.data.map((exercise) => exercise.id)).toEqual(["e1", "e3", "e2"]);
+});
+
+test("facets stay ANDed when they have several values", async () => {
+  const page = await repository.list(USER_ID, {
+    bodyPart: ["pectoraux", "jambes"],
+    equipment: ["barre"],
+    page: 1,
+    limit: 20,
+  });
+  expect(page.data.map((exercise) => exercise.id)).toEqual(["e1", "e2"]);
+});
+
+test("muscle filter accepts several muscles", async () => {
+  const page = await repository.list(USER_ID, {
+    muscle: ["triceps", "fessiers"],
+    page: 1,
+    limit: 20,
+  });
+  expect(page.data.map((exercise) => exercise.id)).toEqual(["e1", "e2"]);
 });
 
 test("list is paginated", async () => {

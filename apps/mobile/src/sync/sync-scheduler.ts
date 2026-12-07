@@ -15,15 +15,17 @@ import { runSync, type SyncRunResult } from "@/sync/sync-engine";
 import { httpSyncApi } from "@/sync/sync-api";
 import { SyncQueueRepository } from "@/sync/sync-queue.repository";
 
-const LOCAL_WRITE_DEBOUNCE_MS = 2000;
+const LOCAL_WRITE_DEBOUNCE_MS = 500;
+/** Keeps an open app in step with edits made on another device. */
+const PERIODIC_PULL_MS = 30_000;
 
 let stopCurrent: (() => void) | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * Wires every sync trigger: startup, foreground, network return, local write
- * (2 s debounce) and the manual button. Only one cycle runs at a time, which
- * `runSync` enforces.
+ * (short debounce), a periodic pull and the manual button. Only one cycle runs
+ * at a time, which `runSync` enforces.
  */
 export function startSyncScheduler(db: SqlDatabase, userId: string): () => void {
   stopCurrent?.();
@@ -59,11 +61,14 @@ export function startSyncScheduler(db: SqlDatabase, userId: string): () => void 
     debounceTimer = setTimeout(cycle, LOCAL_WRITE_DEBOUNCE_MS);
   });
 
+  const pollTimer = setInterval(cycle, PERIODIC_PULL_MS);
+
   const stop = (): void => {
     stopped = true;
     stopNetwork();
     appState.remove();
     unsubscribeWrites();
+    clearInterval(pollTimer);
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = null;
     if (stopCurrent === stop) stopCurrent = null;
@@ -72,10 +77,17 @@ export function startSyncScheduler(db: SqlDatabase, userId: string): () => void 
   return stop;
 }
 
-export async function runSyncCycle(db: SqlDatabase, userId: string): Promise<SyncRunResult> {
+export async function runSyncCycle(
+  db: SqlDatabase,
+  userId: string,
+  options: { force?: boolean } = {}
+): Promise<SyncRunResult> {
   setSyncing();
   await refreshSyncStatus(db, userId, true);
-  const result = await runSync(db, userId, httpSyncApi, { isOnline: isOnline() });
+  const result = await runSync(db, userId, httpSyncApi, {
+    isOnline: isOnline(),
+    force: options.force,
+  });
   await refreshMediaPins(db, userId);
   await downloadFavoriteGifs(db, userId, getNetworkState().isWifi);
   await downloadPinnedGifs(db, userId, isOnline());
@@ -86,5 +98,5 @@ export async function runSyncCycle(db: SqlDatabase, userId: string): Promise<Syn
 /** Manual retry: failed operations become pending again, then a cycle runs. */
 export async function syncNow(db: SqlDatabase, userId: string): Promise<SyncRunResult> {
   await new SyncQueueRepository(db).retryErrors(userId);
-  return runSyncCycle(db, userId);
+  return runSyncCycle(db, userId, { force: true });
 }
