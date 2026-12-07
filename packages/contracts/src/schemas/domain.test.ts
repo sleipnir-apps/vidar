@@ -13,7 +13,8 @@ const templateBlock = {
   id: "block-1",
   kind: "single" as const,
   rounds: 1,
-  exercises: [
+  restAfterBlockSec: 0,
+  items: [
     {
       id: "exercise-1",
       exerciseId: "0001",
@@ -24,6 +25,7 @@ const templateBlock = {
         {
           id: "set-1",
           kind: "work" as const,
+          restSec: null,
           target: { reps: 10, weightKg: 20, durationSec: null, distanceM: null },
         },
       ],
@@ -33,12 +35,13 @@ const templateBlock = {
 
 const session = {
   templateId: null,
-  routineId: null,
+  loopId: null,
+  loopEntryId: null,
   status: "in_progress" as const,
   startedAt: "2025-01-01T10:00:00.000Z",
-  finishedAt: null,
-  countedInRoutine: false,
-  snapshot: { templateId: null, name: "Free session", blocks: [] },
+  endedAt: null,
+  countedInLoop: false,
+  snapshot: { templateId: null, name: "Free session", note: null, blocks: [] },
   performed: [],
   notes: null,
   restEndsAt: null,
@@ -81,7 +84,7 @@ describe("WorkoutTemplateDataSchema", () => {
   it("rejects a single block with several exercises or rounds", () => {
     const several = {
       ...templateBlock,
-      exercises: [templateBlock.exercises[0], templateBlock.exercises[0]],
+      items: [templateBlock.items[0], templateBlock.items[0]],
     };
     expect(WorkoutTemplateDataSchema.safeParse({ name: "Push", blocks: [several] }).success).toBe(
       false
@@ -102,38 +105,65 @@ describe("WorkoutTemplateDataSchema", () => {
       }).success
     ).toBe(false);
   });
+
+  it("rejects a circuit with fewer than three exercises", () => {
+    expect(
+      WorkoutTemplateDataSchema.safeParse({
+        name: "Push",
+        blocks: [
+          {
+            ...templateBlock,
+            kind: "circuit",
+            items: [templateBlock.items[0], templateBlock.items[0]],
+          },
+        ],
+      }).success
+    ).toBe(false);
+  });
 });
 
 describe("RoutineDataSchema", () => {
   it("applies defaults and accepts a valid cursor", () => {
-    const parsed = RoutineDataSchema.parse({ name: "Loop", templateIds: ["t1"] });
-    expect(parsed).toMatchObject({ status: "active", isCyclic: false, nextIndex: 0 });
+    const parsed = RoutineDataSchema.parse({
+      name: "Loop",
+      entries: [{ id: "entry-1", workoutTemplateId: "t1" }],
+    });
+    expect(parsed).toMatchObject({
+      status: "active",
+      isCyclic: false,
+      cursorIndex: 0,
+      cycleCount: 0,
+    });
   });
 
-  it("rejects a nextIndex outside the template list", () => {
+  it("rejects a cursor outside the entries", () => {
     expect(
       RoutineDataSchema.safeParse({
         name: "Loop",
-        templateIds: ["t1"],
-        nextIndex: 1,
+        entries: [{ id: "entry-1", workoutTemplateId: "t1" }],
+        cursorIndex: 1,
       }).success
     ).toBe(false);
   });
 });
 
 describe("SessionDataSchema", () => {
-  it("rejects a finished session without finishedAt", () => {
+  it("rejects a finished session without endedAt", () => {
     expect(SessionDataSchema.safeParse({ ...session, status: "completed" }).success).toBe(false);
   });
 
-  it("accepts a finished session with finishedAt", () => {
+  it("accepts a finished session with endedAt", () => {
     expect(
       SessionDataSchema.safeParse({
         ...session,
         status: "completed",
-        finishedAt: "2025-01-01T11:00:00.000Z",
+        endedAt: "2025-01-01T11:00:00.000Z",
       }).success
     ).toBe(true);
+  });
+
+  it("rejects a loop entry without a loop", () => {
+    expect(SessionDataSchema.safeParse({ ...session, loopEntryId: "entry-1" }).success).toBe(false);
   });
 
   it("rejects a performed segment without any value", () => {

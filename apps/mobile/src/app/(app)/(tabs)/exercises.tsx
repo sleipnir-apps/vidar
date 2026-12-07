@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { ExercisePreviewSheet } from "@/components/exercise-preview-sheet";
 import { ExerciseThumbnail } from "@/components/exercise-thumbnail";
 import { FavoriteButton } from "@/components/favorite-button";
 import { FilterSheet } from "@/components/filter-sheet";
@@ -39,6 +40,7 @@ import { useSession } from "@/store/session.store";
 interface ActiveFilter {
   key: keyof ExerciseListFilters;
   label: string;
+  value?: string;
 }
 
 export default function ExercisesScreen() {
@@ -52,13 +54,14 @@ export default function ExercisesScreen() {
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<ExerciseListFilters>({});
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [preview, setPreview] = useState<LocalExercise | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const debouncedSearch = useDebouncedValue(search, 200);
   const catalog = useCatalogProgress();
-  const { values } = useFilterValues();
   const toggleFavorite = useToggleFavorite();
 
   const exerciseFilters: ExerciseListFilters = { ...filters, search: debouncedSearch || undefined };
+  const { values } = useFilterValues(exerciseFilters);
   const {
     items,
     total,
@@ -80,15 +83,18 @@ export default function ExercisesScreen() {
     ["type", labels.exercises.filterValues.type],
     ["trackingType", labels.exercises.filterValues.trackingType],
   ] as const) {
-    const value = filters[key];
-    if (value) activeFilters.push({ key, label: `${title} : ${value}` });
+    for (const value of filters[key] ?? []) {
+      activeFilters.push({ key, label: `${title} : ${value}`, value });
+    }
   }
 
   const wasRunning = useRef(false);
 
   useEffect(() => {
     if (!userId) return;
-    void getDatabase().then((db) => ensureCatalogSynced(db, userId));
+    void getDatabase()
+      .then((db) => ensureCatalogSynced(db, userId))
+      .catch(() => undefined);
   }, [userId, online]);
 
   useEffect(() => {
@@ -113,8 +119,18 @@ export default function ExercisesScreen() {
     router.push(`/exercise/${exercise.id}`);
   }
 
-  function removeFilter(key: keyof ExerciseListFilters) {
-    setFilters((current) => ({ ...current, [key]: undefined }));
+  function removeFilter(key: keyof ExerciseListFilters, value?: string) {
+    setFilters((current) => {
+      const next = { ...current };
+      if (key === "favoritesOnly" || key === "search" || value === undefined) {
+        delete next[key];
+        return next;
+      }
+      const values = (current[key] ?? []).filter((item) => item !== value);
+      if (values.length > 0) next[key] = values;
+      else delete next[key];
+      return next;
+    });
   }
 
   const firstDownload = items.length === 0 && !debouncedSearch && activeFilters.length === 0;
@@ -153,11 +169,11 @@ export default function ExercisesScreen() {
         <View style={styles.activeFilters}>
           {activeFilters.map((filter) => (
             <Pill
-              key={filter.key}
+              key={`${filter.key}-${filter.value ?? ""}`}
               label={filter.label}
               selected
-              onPress={() => removeFilter(filter.key)}
-              onRemove={() => removeFilter(filter.key)}
+              onPress={() => removeFilter(filter.key, filter.value)}
+              onRemove={() => removeFilter(filter.key, filter.value)}
             />
           ))}
           <Pressable onPress={() => setFilters({})} style={styles.resetLink}>
@@ -264,10 +280,17 @@ export default function ExercisesScreen() {
             <View style={[styles.row, { borderColor: theme.border }]}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={labels.exercises.detail.preview}
+                onPress={() => setPreview(item)}
+                style={({ pressed }) => [styles.previewButton, pressed && { opacity: 0.6 }]}
+              >
+                <ExerciseThumbnail exercise={item} size={56} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
                 onPress={() => openExercise(item)}
                 style={({ pressed }) => [styles.rowMain, pressed && { opacity: 0.6 }]}
               >
-                <ExerciseThumbnail exercise={item} size={56} />
                 <View style={styles.rowText}>
                   <Text style={[styles.rowName, { color: theme.text }]} numberOfLines={2}>
                     {item.name}
@@ -295,6 +318,8 @@ export default function ExercisesScreen() {
         onChange={setFilters}
         values={values}
       />
+
+      <ExercisePreviewSheet exercise={preview} onClose={() => setPreview(null)} />
     </SafeAreaView>
   );
 }
@@ -394,6 +419,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderBottomWidth: StyleSheet.hairlineWidth,
     minHeight: 72,
+  },
+  previewButton: {
+    paddingVertical: Spacing.two,
   },
   rowMain: {
     flex: 1,

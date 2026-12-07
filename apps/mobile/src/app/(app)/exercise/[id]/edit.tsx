@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { CustomExerciseInput } from "@template/contracts";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -11,10 +11,10 @@ import { useUpdateCustomExercise } from "@/features/exercises/use-exercise-mutat
 import { useExercise } from "@/features/exercises/use-exercises";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
+import { goBack } from "@/lib/navigation";
 
 export default function EditExerciseScreen() {
   const theme = useTheme();
-  const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const id = typeof params.id === "string" ? params.id : "";
   const { exercise, isLoading } = useExercise(id);
@@ -43,7 +43,7 @@ export default function EditExerciseScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={labels.common.cancel}
-            onPress={() => router.back()}
+            onPress={() => goBack(`/exercise/${id}`)}
             style={styles.back}
           >
             <Ionicons name="chevron-back" size={24} color={theme.text} />
@@ -68,7 +68,7 @@ export default function EditExerciseScreen() {
           submitLabel={labels.exercises.form.saveEdit}
           submitting={update.isPending}
           onSubmit={(values) =>
-            update.mutate({ id, patch: values }, { onSuccess: () => router.back() })
+            update.mutate({ id, patch: values }, { onSuccess: () => goBack(`/exercise/${id}`) })
           }
         />
       )}

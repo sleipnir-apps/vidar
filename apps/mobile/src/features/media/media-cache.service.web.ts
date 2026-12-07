@@ -11,6 +11,30 @@ import { authStore } from "@/store/auth.store";
  * blob URL kept in memory for the session. GIF animations survive blob URLs.
  */
 const objectUrls = new Map<string, string>();
+const inFlight = new Map<string, Promise<string | null>>();
+
+/** Caps the number of concurrent media requests so a long list cannot burst. */
+const MAX_CONCURRENT_DOWNLOADS = 6;
+
+class DownloadQueue {
+  private active = 0;
+  private readonly waiting: Array<() => void> = [];
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.active >= MAX_CONCURRENT_DOWNLOADS) {
+      await new Promise<void>((resolve) => this.waiting.push(resolve));
+    }
+    this.active += 1;
+    try {
+      return await task();
+    } finally {
+      this.active -= 1;
+      this.waiting.shift()?.();
+    }
+  }
+}
+
+const downloads = new DownloadQueue();
 
 export interface MediaRequest {
   userId: string;
@@ -27,17 +51,27 @@ export async function ensureMediaCached(
   const existing = objectUrls.get(request.remotePath);
   if (existing) return existing;
 
-  try {
-    const response = await fetchWithAuth(`${env.apiUrl}${request.remotePath}`, request.signal);
-    if (!response.ok || request.signal?.aborted) return null;
-    const blob = await response.blob();
-    if (request.signal?.aborted) return null;
-    const objectUrl = URL.createObjectURL(blob);
-    objectUrls.set(request.remotePath, objectUrl);
-    return objectUrl;
-  } catch {
-    return null;
-  }
+  const running = inFlight.get(request.remotePath);
+  if (running) return running;
+
+  const task = downloads
+    .run(async () => {
+      try {
+        const response = await fetchWithAuth(`${env.apiUrl}${request.remotePath}`, request.signal);
+        if (!response.ok || request.signal?.aborted) return null;
+        const blob = await response.blob();
+        if (request.signal?.aborted) return null;
+        const objectUrl = URL.createObjectURL(blob);
+        objectUrls.set(request.remotePath, objectUrl);
+        return objectUrl;
+      } catch {
+        return null;
+      }
+    })
+    .finally(() => inFlight.delete(request.remotePath));
+
+  inFlight.set(request.remotePath, task);
+  return task;
 }
 
 async function fetchWithAuth(url: string, signal?: AbortSignal): Promise<Response> {
@@ -66,6 +100,12 @@ export async function downloadFavoriteGifs(
   _db: SqlDatabase,
   _userId: string,
   _isWifi: boolean
+): Promise<void> {}
+
+export async function downloadPinnedGifs(
+  _db: SqlDatabase,
+  _userId: string,
+  _online: boolean
 ): Promise<void> {}
 
 export async function enforceCacheLimit(_db: SqlDatabase, _userId: string): Promise<void> {}

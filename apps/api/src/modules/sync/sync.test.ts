@@ -81,12 +81,14 @@ function templateOperation(id: string, updatedAt: string, exerciseId: string): S
     id,
     {
       name: "Séance A",
+      note: null,
       blocks: [
         {
           id: "block-1",
           kind: "single",
           rounds: 1,
-          exercises: [
+          restAfterBlockSec: 0,
+          items: [
             {
               id: "template-exercise-1",
               exerciseId,
@@ -97,6 +99,7 @@ function templateOperation(id: string, updatedAt: string, exerciseId: string): S
                 {
                   id: "set-1",
                   kind: "work",
+                  restSec: null,
                   target: { reps: 10, weightKg: 40, durationSec: null, distanceM: null },
                 },
               ],
@@ -118,8 +121,9 @@ function routineOperation(id: string, updatedAt: string, templateId: string): Sy
       name: "Boucle A",
       status: "active",
       isCyclic: false,
-      templateIds: [templateId],
-      nextIndex: 0,
+      entries: [{ id: "entry-1", workoutTemplateId: templateId }],
+      cursorIndex: 0,
+      cycleCount: 0,
       createdAt: iso(-60_000),
     },
     updatedAt
@@ -145,7 +149,7 @@ function favoriteOperation(
 function sessionOperation(
   id: string,
   updatedAt: string,
-  options: { status?: "in_progress" | "completed" | "ended_early"; finishedAt?: string | null } = {}
+  options: { status?: "in_progress" | "completed" | "ended_early"; endedAt?: string | null } = {}
 ): SyncOperation {
   const status = options.status ?? "completed";
   return operation(
@@ -153,12 +157,13 @@ function sessionOperation(
     id,
     {
       templateId: null,
-      routineId: null,
+      loopId: null,
+      loopEntryId: null,
       status,
       startedAt: iso(-120_000),
-      finishedAt: status === "in_progress" ? null : (options.finishedAt ?? iso(-60_000)),
-      countedInRoutine: false,
-      snapshot: { templateId: null, name: "Séance libre", blocks: [] },
+      endedAt: status === "in_progress" ? null : (options.endedAt ?? iso(-60_000)),
+      countedInLoop: false,
+      snapshot: { templateId: null, name: "Séance libre", note: null, blocks: [] },
       performed: [],
       notes: null,
       restEndsAt: status === "in_progress" ? iso(60_000) : null,
@@ -174,20 +179,23 @@ function fullSessionOperation(id: string, updatedAt: string): SyncOperation {
     id,
     {
       templateId: null,
-      routineId: null,
+      loopId: null,
+      loopEntryId: null,
       status: "completed",
       startedAt: "2026-12-06T09:00:00.000Z",
-      finishedAt: "2026-12-06T10:00:00.000Z",
-      countedInRoutine: true,
+      endedAt: "2026-12-06T10:00:00.000Z",
+      countedInLoop: true,
       snapshot: {
         templateId: null,
         name: "Séance du matin",
+        note: null,
         blocks: [
           {
             id: "block-1",
             kind: "single",
             rounds: 1,
-            exercises: [
+            restAfterBlockSec: 0,
+            items: [
               {
                 id: "template-exercise-1",
                 exerciseId: "0001",
@@ -198,6 +206,7 @@ function fullSessionOperation(id: string, updatedAt: string): SyncOperation {
                   {
                     id: "set-1",
                     kind: "work",
+                    restSec: null,
                     target: { reps: 10, weightKg: 40, durationSec: null, distanceM: null },
                   },
                 ],
@@ -526,7 +535,7 @@ describe("Sync routes", () => {
     const change = flatten(res.json().changes).find((item) => item.id === id);
     expect(change?.entity).toBe("session");
     expect(change?.data.status).toBe("in_progress");
-    expect(change?.data.finishedAt).toBeNull();
+    expect(change?.data.endedAt).toBeNull();
     expect(change?.data.restEndsAt).toBeString();
   });
 
@@ -563,7 +572,7 @@ describe("Sync routes", () => {
     const session = pulled.json().changes.session.find((change: Change) => change.id === sessionId);
     expect(session).toBeDefined();
     expect(session.data.status).toBe("completed");
-    expect(session.data.countedInRoutine).toBe(true);
+    expect(session.data.countedInLoop).toBe(true);
     expect(session.data.snapshot.name).toBe("Séance du matin");
     expect(session.data.performed).toHaveLength(1);
     expect(session.data.performed[0].sets[0].segments).toHaveLength(2);

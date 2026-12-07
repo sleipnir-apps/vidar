@@ -1,17 +1,35 @@
 type Listener = () => void;
 
-const listeners = new Set<Listener>();
+const sessionExpiredListeners = new Set<Listener>();
+const tokensChangedListeners = new Set<Listener>();
 
 export const authEvents = {
   onSessionExpired(fn: Listener) {
-    listeners.add(fn);
+    sessionExpiredListeners.add(fn);
 
     return () => {
-      listeners.delete(fn);
+      sessionExpiredListeners.delete(fn);
     };
   },
 
   emit() {
-    listeners.forEach((fn) => fn());
+    sessionExpiredListeners.forEach((fn) => fn());
+  },
+
+  /**
+   * Fired after a successful refresh. Components that fetched with the previous
+   * access token (media blobs, images) can retry instead of staying empty until
+   * they remount.
+   */
+  onTokensChanged(fn: Listener) {
+    tokensChangedListeners.add(fn);
+
+    return () => {
+      tokensChangedListeners.delete(fn);
+    };
+  },
+
+  notifyTokensChanged() {
+    tokensChangedListeners.forEach((fn) => fn());
   },
 };

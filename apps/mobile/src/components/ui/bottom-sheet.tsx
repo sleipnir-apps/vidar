@@ -12,10 +12,24 @@ interface BottomSheetProps {
   onClose: () => void;
   title: string;
   children: ReactNode;
+  /** Pinned below the scroll area, always visible. */
+  footer?: ReactNode;
+  /**
+   * Set to false when the children scroll themselves (e.g. a FlatList); the
+   * sheet then only bounds their height instead of wrapping them in a ScrollView.
+   */
+  scrollable?: boolean;
 }
 
-/** Simple modal sheet: backdrop, title row, scrollable body. */
-export function BottomSheet({ visible, onClose, title, children }: BottomSheetProps) {
+/** Simple modal sheet: backdrop, title row, scrollable body, optional pinned footer. */
+export function BottomSheet({
+  visible,
+  onClose,
+  title,
+  children,
+  footer,
+  scrollable = true,
+}: BottomSheetProps) {
   const theme = useTheme();
 
   return (
@@ -45,13 +59,20 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
               <Ionicons name="close" size={24} color={theme.text} />
             </Pressable>
           </View>
-          <ScrollView
-            contentContainerStyle={styles.body}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {children}
-          </ScrollView>
+          {scrollable ? (
+            <ScrollView
+              contentContainerStyle={styles.body}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={styles.listBody}>{children}</View>
+          )}
+          {footer ? (
+            <View style={[styles.footer, { borderTopColor: theme.border }]}>{footer}</View>
+          ) : null}
         </SafeAreaView>
       </View>
     </Modal>
@@ -105,5 +126,15 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     paddingBottom: Spacing.five,
     gap: Spacing.three,
+  },
+  listBody: {
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  footer: {
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
+    paddingBottom: Spacing.three,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
 });

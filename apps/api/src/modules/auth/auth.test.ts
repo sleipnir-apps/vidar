@@ -5,6 +5,20 @@ import { buildApp } from "../../test/helpers/build-app";
 import { seedUser } from "../../test/helpers/seed";
 
 const MOBILE_HEADERS = { "x-client-platform": "mobile" };
+const WEB_HEADERS = { "x-client-platform": "web" };
+
+/** Reads the `Set-Cookie` headers of an inject response as a flat list. */
+function setCookies(response: { headers: Record<string, unknown> }): string[] {
+  const raw = response.headers["set-cookie"];
+  if (Array.isArray(raw)) return raw.map(String);
+  return typeof raw === "string" ? [raw] : [];
+}
+
+/** Extracts the `refresh_token=...` pair from Set-Cookie headers. */
+function refreshCookie(headers: string[]): string | undefined {
+  const cookie = headers.find((header) => header.startsWith("refresh_token="));
+  return cookie?.split(";")[0];
+}
 
 describe("Auth routes", () => {
   let app: FastifyInstance;
@@ -92,6 +106,27 @@ describe("Auth routes", () => {
       expect(body.refreshToken).toBeString();
     });
 
+    it("livre le refresh token dans un cookie scopé sur les routes d'auth pour le web", async () => {
+      await seedUser(app, { email: "web@example.com" });
+
+      const res = await app.inject({
+        method: "POST",
+        url: `${API_PREFIX}/auth/login`,
+        headers: WEB_HEADERS,
+        payload: { email: "web@example.com", password: "password123" },
+      });
+
+      expect(res.statusCode).toBe(200);
+      const header = setCookies(res).find((value) => value.startsWith("refresh_token="));
+      expect(header).toBeString();
+      expect(header).toContain(`Path=${API_PREFIX}/auth`);
+      expect(header).toContain("HttpOnly");
+
+      // Outside production, the body also carries it so a cross-site local web
+      // client (localhost page + LAN API) can refresh without the Lax cookie.
+      expect(res.json().refreshToken).toBeString();
+    });
+
     it("retourne 401 avec un mauvais mot de passe", async () => {
       await seedUser(app, { email: "login2@example.com" });
 
@@ -169,6 +204,50 @@ describe("Auth routes", () => {
 
       expect(res.statusCode).toBe(200);
       expect(res.json().accessToken).toBeString();
+    });
+
+    it("émet un nouvel access token depuis le cookie web et le fait tourner", async () => {
+      await seedUser(app, { email: "webrefresh@example.com" });
+
+      const login = await app.inject({
+        method: "POST",
+        url: `${API_PREFIX}/auth/login`,
+        headers: WEB_HEADERS,
+        payload: { email: "webrefresh@example.com", password: "password123" },
+      });
+      const cookie = refreshCookie(setCookies(login));
+      expect(cookie).toBeString();
+
+      const res = await app.inject({
+        method: "POST",
+        url: `${API_PREFIX}/auth/refresh`,
+        headers: { ...WEB_HEADERS, cookie: cookie as string },
+        payload: {},
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json().accessToken).toBeString();
+      expect(res.json().refreshToken).toBeString();
+      // Rotation: the response carries a new cookie for the web client.
+      expect(refreshCookie(setCookies(res))).toBeString();
+      expect(refreshCookie(setCookies(res))).not.toBe(cookie);
+    });
+
+    it("accepte le refresh token du corps pour un web local en développement", async () => {
+      const user = await seedUser(app, { email: "webdev@example.com" });
+      const { refreshToken } = app.signTokens({ id: user.id, email: user.email, role: user.role });
+
+      const res = await app.inject({
+        method: "POST",
+        url: `${API_PREFIX}/auth/refresh`,
+        headers: WEB_HEADERS,
+        payload: { refreshToken },
+      });
+
+      expect(res.statusCode).toBe(200);
+      // The dev fallback returns the rotated token in the body as well.
+      expect(res.json().refreshToken).toBeString();
+      expect(res.json().refreshToken).not.toBe(refreshToken);
     });
 
     it("retourne 401 si le refresh token est révoqué", async () => {

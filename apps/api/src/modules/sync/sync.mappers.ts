@@ -19,6 +19,7 @@ import type { SyncDocument } from "./sync.repository";
 
 interface WorkoutTemplateDocument extends SyncDocument {
   name: string;
+  note: string | null;
   blocks: TemplateBlock[];
 }
 
@@ -26,8 +27,9 @@ interface RoutineDocument extends SyncDocument {
   name: string;
   status: RoutineStatus;
   isCyclic: boolean;
-  templateIds: string[];
-  nextIndex: number;
+  entries: RoutineDto["entries"];
+  cursorIndex: number;
+  cycleCount: number;
 }
 
 interface FavoriteDocument extends SyncDocument {
@@ -36,11 +38,12 @@ interface FavoriteDocument extends SyncDocument {
 
 interface SessionDocument extends SyncDocument {
   templateId: string | null;
-  routineId: string | null;
+  loopId: string | null;
+  loopEntryId: string | null;
   status: SessionStatus;
   startedAt: Date;
-  finishedAt: Date | null;
-  countedInRoutine: boolean;
+  endedAt: Date | null;
+  countedInLoop: boolean;
   snapshot: unknown;
   performed: unknown[];
   notes: string | null;
@@ -65,6 +68,7 @@ export function toWorkoutTemplateDto(document: SyncDocument): WorkoutTemplateDto
   return {
     id: template._id,
     name: template.name,
+    note: template.note,
     blocks: template.blocks,
     createdAt: iso(template.createdAt as Date),
     updatedAt: iso(template.updatedAt),
@@ -79,8 +83,9 @@ export function toRoutineDto(document: SyncDocument): RoutineDto {
     name: routine.name,
     status: routine.status,
     isCyclic: routine.isCyclic,
-    templateIds: routine.templateIds,
-    nextIndex: routine.nextIndex,
+    entries: routine.entries,
+    cursorIndex: routine.cursorIndex,
+    cycleCount: routine.cycleCount,
     createdAt: iso(routine.createdAt as Date),
     updatedAt: iso(routine.updatedAt),
     deletedAt: nullableIso(routine.deletedAt),
@@ -103,11 +108,12 @@ export function toSessionDto(document: SyncDocument): SessionDto {
   return {
     id: session._id,
     templateId: session.templateId,
-    routineId: session.routineId,
+    loopId: session.loopId,
+    loopEntryId: session.loopEntryId,
     status: session.status,
     startedAt: iso(session.startedAt),
-    finishedAt: nullableIso(session.finishedAt),
-    countedInRoutine: session.countedInRoutine,
+    endedAt: nullableIso(session.endedAt),
+    countedInLoop: session.countedInLoop,
     snapshot: session.snapshot as SessionDto["snapshot"],
     performed: session.performed as SessionDto["performed"],
     notes: session.notes,

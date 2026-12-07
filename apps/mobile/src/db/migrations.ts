@@ -228,6 +228,70 @@ export const migrations: Migration[] = [
       )`,
     ],
   },
+  {
+    version: 2,
+    name: "templates_and_loops",
+    statements: [
+      // Templates gain a note and normalized block/item/set children. The
+      // `data` JSON column is kept as a readable aggregate for older rows.
+      `ALTER TABLE workout_templates ADD COLUMN note TEXT NOT NULL DEFAULT ''`,
+
+      `CREATE TABLE workout_blocks (
+        id TEXT PRIMARY KEY,
+        template_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('single', 'superset', 'circuit')),
+        rounds INTEGER NOT NULL DEFAULT 1,
+        rest_after_block_sec INTEGER NOT NULL DEFAULT 0
+      )`,
+      `CREATE INDEX workout_blocks_template_idx ON workout_blocks (template_id, position)`,
+
+      `CREATE TABLE workout_items (
+        id TEXT PRIMARY KEY,
+        block_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        exercise_id TEXT NOT NULL,
+        fallback_variant_id TEXT,
+        note TEXT,
+        rest_sec INTEGER
+      )`,
+      `CREATE INDEX workout_items_block_idx ON workout_items (block_id, position)`,
+      `CREATE INDEX workout_items_exercise_idx ON workout_items (exercise_id)`,
+
+      `CREATE TABLE workout_sets (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('warmup', 'work')),
+        rest_sec INTEGER,
+        target_reps INTEGER,
+        target_weight_kg REAL,
+        target_duration_sec INTEGER,
+        target_distance_m REAL
+      )`,
+      `CREATE INDEX workout_sets_item_idx ON workout_sets (item_id, position)`,
+
+      // Loops: ordered entries with stable ids (sessions reference an entry),
+      // an explicit cursor and a completed state for finite loops.
+      `ALTER TABLE routines ADD COLUMN is_cyclic INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE routines ADD COLUMN cursor_index INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE routines ADD COLUMN cycle_count INTEGER NOT NULL DEFAULT 0`,
+      `CREATE TABLE routine_entries (
+        id TEXT PRIMARY KEY,
+        routine_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        workout_template_id TEXT NOT NULL
+      )`,
+      `CREATE INDEX routine_entries_routine_idx ON routine_entries (routine_id, position)`,
+
+      // Sessions: link to the loop entry they were launched for.
+      `ALTER TABLE sessions ADD COLUMN loop_id TEXT`,
+      `ALTER TABLE sessions ADD COLUMN loop_entry_id TEXT`,
+      `ALTER TABLE sessions ADD COLUMN counted_in_loop INTEGER NOT NULL DEFAULT 0`,
+      `CREATE INDEX sessions_calendar_idx ON sessions (user_id, status, started_at)`,
+      `CREATE INDEX sessions_loop_idx ON sessions (user_id, loop_id)`,
+    ],
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.reduce(
@@ -240,6 +304,10 @@ export const LATEST_SCHEMA_VERSION = migrations.reduce(
  * `schema_version` (auditable history) and `PRAGMA user_version` (fast check).
  */
 export async function runMigrations(db: SqlDatabase): Promise<number> {
+  // Another handle (an older app instance, a Fast Refresh, a media worker)
+  // may still hold the write lock while the app restarts. Wait for it instead
+  // of failing the whole bootstrap with "database is locked".
+  await db.execAsync("PRAGMA busy_timeout = 5000;");
   await db.execAsync("PRAGMA journal_mode = WAL;");
   await db.execAsync(
     `CREATE TABLE IF NOT EXISTS schema_version (

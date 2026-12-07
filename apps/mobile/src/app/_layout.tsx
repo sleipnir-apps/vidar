@@ -7,11 +7,18 @@ import { ActivityIndicator, View } from "react-native";
 import { useAppBootstrap, useSessionRuntime } from "@/hooks/use-app-bootstrap";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useTheme } from "@/hooks/use-theme";
+import { DatabaseGate } from "@/components/database-gate";
 import { AppProviders } from "@/lib/app-providers";
 import { useSession } from "@/store/session.store";
 import { useThemeMode } from "@/store/theme.store";
 
 void SplashScreen.preventAutoHideAsync();
+
+/** Runs the per-user sync runtime inside the providers it depends on. */
+function SessionRuntime() {
+  useSessionRuntime();
+  return null;
+}
 
 function RootNavigator() {
   const { status } = useSession();
@@ -30,13 +37,11 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
-  const ready = useAppBootstrap();
+  const { ready, databaseError, retryDatabase } = useAppBootstrap();
   const systemScheme = useColorScheme();
   const mode = useThemeMode();
   const theme = useTheme();
   const scheme = mode === "system" ? systemScheme : mode;
-
-  useSessionRuntime();
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
@@ -57,6 +62,10 @@ export default function RootLayout() {
     );
   }
 
+  if (databaseError) {
+    return <DatabaseGate onRetry={retryDatabase} />;
+  }
+
   const navigationTheme = {
     ...(scheme === "dark" ? DarkTheme : DefaultTheme),
     colors: {
@@ -72,6 +81,7 @@ export default function RootLayout() {
 
   return (
     <AppProviders>
+      <SessionRuntime />
       <ThemeProvider value={navigationTheme}>
         <Head>
           <title>vidar</title>

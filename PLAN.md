@@ -829,10 +829,29 @@ décisions. Aucun code fonctionnel.
   type de suivi, repos, variante de repli, notes, réordonnancement.
 - **Critère** : modèle complet créé et modifié hors ligne.
 
+#### Modèle de tours retenu
+
+Un bloc porte `kind`, `rounds` et `restAfterBlockSec`. Un bloc `single` n'a qu'un tour
+et un exercice. Un `superset` (2–3 exercices) et un `circuit` (≥ 3) répètent chacun de
+leurs `items[]` dans l'ordre, puis appliquent `restAfterBlockSec` à la fin de chaque
+tour, `rounds` fois. Les séries d'un item s'enchaînent avant l'item suivant. L'éditeur
+livré construit des blocs simples ; les conversions superset/circuit sont visibles mais
+désactivées (« Bientôt ») tant que le mode live n'existe pas.
+
 ### Étape 11 — Boucles et Accueil
 - Création/édition de boucle (ordre, cyclique, activation unique), prochaine séance,
   passer cette séance.
 - **Critère** : le curseur avance/reboucle correctement, sans créer d'historique.
+
+#### Curseur et accueil livrés
+
+`nextEntry`, `advance`, `shouldAdvanceOnCompletion` et `resolveCursorAfterEdit` sont des
+fonctions pures testées. Une boucle cyclique revient à la première entrée et incrémente
+`cycleCount` ; une boucle finie passe en statut `completed` après la dernière entrée.
+« Passer cette séance » appelle `advance` après confirmation. L'accueil affiche le mois
+(Monday-first), les jours avec séance terminée, la prochaine séance et les actions
+Lancer/Passer. « Lancer » crée le snapshot et ouvre l'écran provisoire « Séance en
+cours » ; la consommation du curseur à la fin de séance est branchée à l'étape 12.
 
 ### Étape 12 — Déroulé de séance
 - Snapshot, saisie par type, segments, préremplissage, chrono timestamp,
@@ -871,8 +890,8 @@ décisions. Aucun code fonctionnel.
 - [x] Étape 9 — Exercices, favoris et médias (liste, recherche, filtres, détail,
   variantes, création/édition perso, favoris, cache média ; l'écran Historique reste
   volontairement vide à cette étape)
-- [ ] Étape 10 — Modèles de séance
-- [ ] Étape 11 — Boucles et Accueil
+- [x] Étape 10 — Modèles de séance
+- [x] Étape 11 — Boucles et Accueil
 - [ ] Étape 12 — Déroulé de séance
 - [ ] Étape 13 — Historique et calendrier
 - [ ] Étape 14 — Finitions et contrôle qualité
@@ -884,3 +903,16 @@ authentification tolérante au hors-ligne, moteur push/pull LWW, thème noir et 
 design system, navigation à 4 onglets, onglet Exercices complet, cache média avec
 épinglage/LRU, tests unitaires mobiles et `docs/TESTS.md`. Décisions et écarts :
 D-037 à D-042 dans `DECISIONS.md`.
+
+### Journal — 2026-12-06, séances, boucles et accueil
+
+Livré sur `feat/templates-and-loops` : modèles normalisés (blocs/items/séries) avec
+éditeur plein écran, boucles ordonnées avec curseur pur et statut `completed`, onglet
+Entraînement (Séances | Boucles), accueil calendrier + prochaine séance, écran de séance
+provisoire et historique des séances terminées. Migration 2 ajoute les tables enfants,
+`routine_entries`, le curseur de boucle et les colonnes de boucle sur `sessions` ;
+`/sync/push` et `/sync/pull` couvraient déjà ces entités, aucun changement d'API n'a été
+nécessaire. Tests ajoutés : règles de curseur, duplication profonde, invariants de
+boucle active, réconciliation après pull, immutabilité du snapshot, agrégation
+calendrier, migration et aller-retour de synchronisation vers un client vierge.
+Décisions : D-047 à D-058.

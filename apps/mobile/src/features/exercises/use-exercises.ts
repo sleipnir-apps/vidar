@@ -1,5 +1,5 @@
-import type { ExerciseFilterValuesResponse, ExerciseType, TrackingType } from "@template/contracts";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import type { ExerciseFilterValuesResponse } from "@template/contracts";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { ExerciseRepository, type LocalExercisePage } from "@/data/exercise.repository";
@@ -9,13 +9,14 @@ import { useSession } from "@/store/session.store";
 
 const PAGE_SIZE = 100;
 
+/** Every facet accepts several values; selected values are combined with AND. */
 export interface ExerciseListFilters {
   search?: string;
-  bodyPart?: string;
-  muscle?: string;
-  equipment?: string;
-  type?: ExerciseType;
-  trackingType?: TrackingType;
+  bodyPart?: string[];
+  muscle?: string[];
+  equipment?: string[];
+  type?: string[];
+  trackingType?: string[];
   favoritesOnly?: boolean;
 }
 
@@ -96,18 +97,23 @@ export function useExercise(id: string | undefined): {
   };
 }
 
-export function useFilterValues(): {
+/**
+ * Facet values and counts, recomputed for the active filters. The previous
+ * values stay rendered while the new counts load, so pills never flash away.
+ */
+export function useFilterValues(filters: ExerciseListFilters = {}): {
   values: ExerciseFilterValuesResponse | null;
   isLoading: boolean;
 } {
   const { user } = useSession();
   const userId = user?.id ?? "";
   const query = useQuery({
-    queryKey: ["exercise-filters", userId],
+    queryKey: ["exercise-filters", userId, filters],
     enabled: userId.length > 0,
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const db = await getDatabase();
-      return new ExerciseRepository(db).getFilterValues(userId);
+      return new ExerciseRepository(db).getFilterValues(userId, filters);
     },
   });
   return { values: query.data ?? null, isLoading: query.isLoading };

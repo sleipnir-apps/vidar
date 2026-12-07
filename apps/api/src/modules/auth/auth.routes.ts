@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AuthResponse } from "@template/contracts";
 import { AuthService } from "./auth.service";
 import { LoginInputSchema, RegisterInputSchema } from "@template/contracts";
+import { env } from "../../config/env";
 import { AppError } from "../../lib/errors/AppError";
 import {
   loginRouteSchema,
@@ -64,6 +65,11 @@ export async function authRoutes(app: FastifyInstance) {
 /**
  * On web: set the refresh token as an httpOnly cookie and strip it from the body.
  * On mobile: keep it in the body so the app can store it in expo-secure-store.
+ *
+ * In development the web client also receives the token in the body. Local web
+ * (localhost:8081) and the API (LAN IP:3000) are cross-site, and browsers never
+ * send a SameSite=Lax cookie on a cross-site fetch. Production keeps the token
+ * cookie-only.
  */
 function deliverRefresh(
   app: FastifyInstance,
@@ -78,6 +84,10 @@ function deliverRefresh(
   // Web: move the refresh token to the cookie, never expose it in the body.
   if (result.refreshToken) {
     app.setRefreshCookie(reply, result.refreshToken);
+    if (env.NODE_ENV !== "production") {
+      // Dev-only fallback for cross-site local web clients.
+      return result;
+    }
     const { refreshToken: _omit, ...withoutRefresh } = result;
     return withoutRefresh;
   }

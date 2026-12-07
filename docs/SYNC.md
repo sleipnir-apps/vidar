@@ -29,10 +29,10 @@ Principes :
 |---|---|---|---|
 | `exercise` | Exercice perso de l'utilisateur | `exercises` (`ownerId` = utilisateur) | `name`, `type`, `bodyPart`, `equipment`, `target`, `muscleGroup`, `secondaryMuscles[]`, `instructions`, `instructionSteps[]`, `trackingType`, `createdAt` |
 | `exerciseVariant` | Variante d'un exercice | `exercise_variants` | `exerciseId`, `linkedExerciseId`, `label`, `createdAt` |
-| `workoutTemplate` | Séance modèle | `workout_templates` | `name`, `blocks[]` (blocs `single`/`superset`/`circuit`, exercices, séries cibles), `createdAt` |
-| `routine` | Boucle (curseur + statut) | `routines` | `name`, `status` (`active`/`archived`), `isCyclic`, `templateIds[]`, `nextIndex`, `createdAt` |
+| `workoutTemplate` | Séance modèle | `workout_templates` | `name`, `note`, `blocks[]` (blocs `single`/`superset`/`circuit` avec `rounds`, `restAfterBlockSec`, `items[]` → exercices, `sets[]` cibles), `createdAt` |
+| `routine` | Boucle (curseur + statut) | `routines` | `name`, `status` (`active`/`archived`/`completed`), `isCyclic`, `entries[]` (`id`, `workoutTemplateId`), `cursorIndex`, `cycleCount`, `createdAt` |
 | `exerciseFavorite` | Favori | `exercise_favorites` | `exerciseId`, `createdAt` |
-| `session` | Séance réalisée ou en cours | `sessions` | `templateId`, `routineId`, `status` (`in_progress`/`completed`/`ended_early`), `startedAt`, `finishedAt`, `countedInRoutine`, `snapshot`, `performed[]` (séries et segments), `notes`, `restEndsAt`, `createdAt` |
+| `session` | Séance réalisée ou en cours | `sessions` | `templateId`, `loopId`, `loopEntryId`, `status` (`in_progress`/`completed`/`ended_early`), `startedAt`, `endedAt`, `countedInLoop`, `snapshot`, `performed[]` (séries et segments), `notes`, `restEndsAt`, `createdAt` |
 | `settings` | Réglages utilisateur | `user_settings` | `themeMode` (`system`/`light`/`dark`), `mediaBudgetMb`, `createdAt` |
 
 Le catalogue partagé (`ownerId: null`) n'est **jamais** synchronisé : il est identique
@@ -40,15 +40,17 @@ pour tous et importé côté serveur (`bun run import:exercises`).
 
 ### Détail des entités à état particulier
 
-- **Séance en cours (reprise)** : `status: "in_progress"`, `finishedAt: null`,
+- **Séance en cours (reprise)** : `status: "in_progress"`, `endedAt: null`,
   `restEndsAt` peut être renseigné. L'app pousse la séance à chaque série terminée pour
   pouvoir la reprendre sur un autre appareil ; un pull renvoie la version la plus récente.
-- **Séance terminée en avance** : `status: "ended_early"` avec `finishedAt` non nul.
+- **Séance terminée en avance** : `status: "ended_early"` avec `endedAt` non nul.
   Une séance terminée normalement utilise `status: "completed"`. Dans les deux cas,
-  `countedInRoutine` indique si elle consomme le curseur de la boucle.
-- **Boucle (curseur)** : `nextIndex` pointe sur la prochaine séance modèle à faire ;
-  il doit rester dans `templateIds`. `status` permet d'archiver une boucle sans la
-  supprimer. Une boucle archivée reste synchronisée.
+  `countedInLoop` indique si elle consomme le curseur de la boucle.
+- **Boucle (curseur)** : `cursorIndex` pointe sur la prochaine entrée (`entries[]`) à
+  faire ; il doit rester dans les bornes. `cycleCount` compte les tours terminés.
+  `status` vaut `active`, `archived` ou `completed` (boucle finie arrivée au bout, non
+  archivée automatiquement). Une seule boucle peut être `active` par utilisateur : la
+  réconciliation locale après pull garde la plus récemment modifiée.
 - **Favoris** : un seul favori actif par `(utilisateur, exerciseId)`. Un doublon est
   renvoyé en `stale` avec la version existante.
 - **Réglages** : une seule ligne par utilisateur. Un appareil qui pousse un nouvel
@@ -68,14 +70,14 @@ pour tous et importé côté serveur (`bun run import:exercises`).
   "payload": {
     "status": "completed",
     "startedAt": "2026-12-06T09:00:00.000Z",
-    "finishedAt": "2026-12-06T10:00:00.000Z",
-    "countedInRoutine": true,
+    "endedAt": "2026-12-06T10:00:00.000Z",
+    "countedInLoop": true,
     "snapshot": { "templateId": null, "name": "Séance du matin", "blocks": [] },
     "performed": [],
     "notes": "Séance complète",
     "createdAt": "2026-12-06T09:00:00.000Z",
     "templateId": null,
-    "routineId": null,
+    "loopId": null,
     "restEndsAt": null
   }
 }
@@ -108,8 +110,8 @@ vérifiées contre les identifiants déjà connus du serveur **et** ceux du lot 
 | Opération | Références vérifiées |
 |---|---|
 | `exerciseVariant` | `exerciseId`, `linkedExerciseId` existent et sont visibles. |
-| `workoutTemplate` | chaque `exerciseId`, et `fallbackVariantId` s'il est fourni. |
-| `routine` | chaque `templateIds[]`. |
+| `workoutTemplate` | chaque `exerciseId` des `items[]`, et `fallbackVariantId` s'il est fourni. |
+| `routine` | chaque `workoutTemplateId` des `entries[]`. |
 | `exerciseFavorite` | `exerciseId`. |
 | `session` | aucune référence obligatoire (le `snapshot` fige la séance). |
 
@@ -179,11 +181,11 @@ autre utilisateur est traité comme introuvable (`rejected`), jamais comme modif
         "id": "1c2d3e4f-5a6b-7c8d-9e0f-1a2b3c4d5e6f",
         "data": {
           "templateId": null,
-          "routineId": null,
+          "loopId": null,
           "status": "completed",
           "startedAt": "2026-12-06T09:00:00.000Z",
-          "finishedAt": "2026-12-06T10:00:00.000Z",
-          "countedInRoutine": true,
+          "endedAt": "2026-12-06T10:00:00.000Z",
+          "countedInLoop": true,
           "snapshot": {
             "templateId": null,
             "name": "Séance du matin",
@@ -191,7 +193,7 @@ autre utilisateur est traité comme introuvable (`rejected`), jamais comme modif
               "id": "block-1",
               "kind": "single",
               "rounds": 1,
-              "exercises": [{
+              "items": [{
                 "id": "template-exercise-1",
                 "exerciseId": "0001",
                 "note": null,
@@ -274,11 +276,11 @@ curl -X POST https://vidar-api.sleipnir.ovh/api/v1/sync/push \
       "deletedAt": null,
       "payload": {
         "templateId": null,
-        "routineId": null,
+        "loopId": null,
         "status": "completed",
         "startedAt": "2026-12-06T09:00:00.000Z",
-        "finishedAt": "2026-12-06T10:00:00.000Z",
-        "countedInRoutine": true,
+        "endedAt": "2026-12-06T10:00:00.000Z",
+        "countedInLoop": true,
         "snapshot": {
           "templateId": null,
           "name": "Séance du matin",
@@ -286,7 +288,7 @@ curl -X POST https://vidar-api.sleipnir.ovh/api/v1/sync/push \
             "id": "block-1",
             "kind": "single",
             "rounds": 1,
-            "exercises": [{
+            "items": [{
               "id": "template-exercise-1",
               "exerciseId": "0001",
               "note": null,
@@ -361,11 +363,11 @@ curl "https://vidar-api.sleipnir.ovh/api/v1/sync/pull?limit=500" \
       "id": "1c2d3e4f-5a6b-7c8d-9e0f-1a2b3c4d5e6f",
       "data": {
         "templateId": null,
-        "routineId": null,
+        "loopId": null,
         "status": "completed",
         "startedAt": "2026-12-06T09:00:00.000Z",
-        "finishedAt": "2026-12-06T10:00:00.000Z",
-        "countedInRoutine": true,
+        "endedAt": "2026-12-06T10:00:00.000Z",
+        "countedInLoop": true,
         "snapshot": { "templateId": null, "name": "Séance du matin", "blocks": [] },
         "performed": [{ "exerciseId": "0001", "sets": [{ "id": "performed-set-1" }] }],
         "notes": "Séance complète",
@@ -396,9 +398,9 @@ Toutes les entités de travail définies dans `CLAUDE.md` sont synchronisables :
 |---|---|---|
 | Exercices perso | `exercise` | création, modification, suppression logique |
 | Variantes | `exerciseVariant` | lien facultatif vers un exercice proche |
-| Séances modèles | `workoutTemplate` | blocs, exercices, séries cibles |
-| Boucles | `routine` | `nextIndex` (curseur) et `status` (active/archivée) |
-| Séances réalisées | `session` | séries, segments (drop sets), `in_progress`/`completed`/`ended_early`, `countedInRoutine` |
+| Séances modèles | `workoutTemplate` | blocs, `items[]`, séries cibles, variante de repli |
+| Boucles | `routine` | `entries[]`, `cursorIndex`, `cycleCount`, `status` (active/archivée/terminée) |
+| Séances réalisées | `session` | séries, segments (drop sets), `in_progress`/`completed`/`ended_early`, `countedInLoop` |
 | Favoris | `exerciseFavorite` | unicité par exercice |
 | Réglages | `settings` | une ligne par utilisateur |
 

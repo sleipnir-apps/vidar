@@ -24,11 +24,11 @@ export function LabeledInput({ label, error, optional, style, ...props }: Labele
         placeholderTextColor={theme.textSecondary}
         style={[
           styles.input,
-          { color: theme.text, borderColor: error ? theme.text : theme.border },
+          { color: theme.text, borderColor: error ? theme.danger : theme.border },
           style,
         ]}
       />
-      {error ? <Text style={[styles.error, { color: theme.text }]}>{error}</Text> : null}
+      {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
     </View>
   );
 }

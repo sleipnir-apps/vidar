@@ -565,3 +565,352 @@ développement web.
 **Alternative** : autoriser un jeton en query string sur `/media` (surface d'attaque
 supplémentaire) ou un cache IndexedDB (complexité non justifiée pour une cible
 secondaire).
+
+## D-047 — Ordre porté par les tableaux, pas par une colonne `position` en DTO
+
+**Date** : 2026-12-06
+**Décision** : le contrat partagé (`WorkoutTemplateData`, `RoutineDataBase`) expose des
+tableaux ordonnés (`blocks`, `items`, `sets`, `entries`) sans champ `position` redondant.
+Les tables SQLite stockent bien une colonne `position`, réécrite à partir de l'index du
+tableau à chaque sauvegarde.
+**Pourquoi** : une seule source d'ordre évite les incohérences entre le tableau et sa
+colonne ; le serveur Mongo stocke le même tableau ordonné, donc l'aller-retour de sync
+ne peut pas réordonner les données.
+**Alternative** : exposer `position` dans le DTO (deux vérités à maintenir).
+
+## D-048 — Statut `completed` distinct de `archived`
+
+**Date** : 2026-12-06
+**Décision** : une boucle finie qui a consommé sa dernière entrée passe en
+`status: "completed"`, avec `cursorIndex` sur la dernière entrée et `cycleCount`
+incrémenté. Elle n'est pas archivée automatiquement.
+**Pourquoi** : l'utilisateur doit distinguer une boucle terminée d'une boucle rangée
+volontairement, pouvoir la consulter/dupliquer, et décider lui-même de l'archiver ou de
+la réactiver.
+**Alternative** : réutiliser `archived` (perte d'information) ou créer un booléen
+`finished` séparé (deux champs à réconcilier).
+
+## D-049 — Suppression d'un modèle refusée tant qu'une boucle le référence
+
+**Date** : 2026-12-06
+**Décision** : `WorkoutTemplateRepository.delete` lève `TemplateInUseError` avec les
+boucles concernées ; l'UI affiche leurs noms et demande de les modifier d'abord.
+**Pourquoi** : supprimer silencieusement une entrée de boucle changerait le déroulé sans
+consentement, et laisser une entrée pointant vers un tombstone produirait une « Séance
+indisponible » durable. Les séances déjà réalisées restent intactes : leur snapshot est
+indépendant.
+**Alternative** : retirer automatiquement l'entrée de la boucle (perte de programme non
+demandée) ou autoriser la référence morte (boucle cassée).
+
+## D-050 — Trois séries de travail préremplies à l'ajout d'un exercice
+
+**Date** : 2026-12-06
+**Décision** : un exercice ajouté reçoit trois séries `work` avec des cibles par défaut
+selon le `trackingType` (10 reps, 60 s ou 1 000 m) ; la charge reste vide pour un suivi
+poids+reps. `restSec` reste `null` afin d'utiliser le repos par défaut de l'exercice.
+**Pourquoi** : c'est le cas le plus fréquent, la saisie reste rapide, et chaque valeur
+reste modifiable. Les séries d'échauffement sont ajoutées explicitement.
+**Alternative** : une seule série (édition plus longue) ou des cibles inventées en kg
+(risque de données fausses).
+
+## D-051 — Réordonnancement par boutons Monter/Descendre
+
+**Date** : 2026-12-06
+**Décision** : blocs, exercices et entrées de boucle se réordonnent avec des boutons
+48 dp ; pas de drag-and-drop dans cette étape.
+**Pourquoi** : comportement identique sur Android, iOS et web, accessible au lecteur
+d'écran, sans dépendance de gestes supplémentaire.
+**Alternative** : `react-native-draggable-flatlist` (nouvelle dépendance, web moins fiable).
+
+## D-052 — Superset/circuit visibles mais désactivés dans l'éditeur
+
+**Date** : 2026-12-06
+**Décision** : le modèle de données, les contrats, la validation et le calcul de durée
+gèrent `superset` et `circuit`, mais l'éditeur ne crée que des blocs `single`. Les
+conversions sont affichées avec le badge « Bientôt ».
+**Pourquoi** : la spécification autorisait explicitement ce repli pour cette étape ; le
+mode live (étape 12) est le vrai consommateur des tours multiples, et l'ajouter à
+l'éditeur sans exécution testable aurait produit une UI incomplète.
+**Alternative** : livrer un éditeur multi-exercices sans pouvoir le dérouler.
+
+## D-053 — Calendrier et liste du jour groupés sur la date locale
+
+**Date** : 2026-12-06
+**Décision** : l'agrégation utilise `date(started_at, 'localtime')` et les bornes de
+mois sont calculées en heure locale. Seules les séances `completed` et `ended_early`
+produisent un point ; une séance `in_progress` apparaît dans la feuille du jour mais pas
+dans les compteurs.
+**Pourquoi** : l'utilisateur voit le jour de son fuseau, pas le jour UTC ; une séance
+commencée à 00 h 30 à Paris ne doit pas apparaître la veille. Une séance en cours n'est
+pas un historique.
+**Alternative** : grouper en UTC (décalages visibles) ou inclure `in_progress` (points
+qui disparaissent à l'annulation).
+
+## D-054 — Brouillon de boucle conservé en mémoire pendant la création d'un modèle
+
+**Date** : 2026-12-06
+**Décision** : « Créer une nouvelle séance » depuis l'éditeur de boucle passe par un
+store mémoire (`loop-draft.store.ts`) ; l'éditeur de modèle enregistre son résultat puis
+revient, et l'éditeur de boucle l'ajoute à ses entrées non enregistrées via
+`useFocusEffect`.
+**Pourquoi** : aucune écriture partielle de boucle n'est nécessaire et le brouillon
+survit à la navigation sans être persisté dans SQLite.
+**Alternative** : créer d'abord une boucle vide (viole la validation ≥ 1 entrée) ou
+persister les brouillons (nettoyage et migration supplémentaires).
+
+## D-055 — Réconciliation des boucles actives après le pull complet
+
+**Date** : 2026-12-06
+**Décision** : `reconcileActiveRoutines` ne s'exécute qu'une fois toutes les pages de
+pull appliquées, dans une transaction : la boucle active la plus récemment modifiée est
+conservée, les autres sont archivées et une opération `update` est mise en file.
+**Pourquoi** : réconcilier page par page archiverait une boucle avant l'arrivée d'une
+version plus récente dans une page suivante, et le LWW local bloquerait ensuite la
+correction. Une seule passe respecte l'ordre temporel global.
+**Alternative** : appliquer le LWW par entité sans invariant (deux boucles actives
+durables) ou réconcilier à chaque page (résultat dépendant de la pagination).
+
+## D-056 — Seed de séances fictives côté API, supprimables et interdites en production
+
+**Date** : 2026-12-06
+**Décision** : `bun run seed:dev [email]` insère des séances fictives réparties sur six
+mois pour le premier compte (ou l'email fourni). Le script refuse
+`NODE_ENV=production`, supprime d'abord les documents dont `_id` commence par
+`seed-dev-`, les marque `[SEED-DEV] … supprimable` dans `notes`, et l'app les reçoit par
+le pull habituel.
+**Pourquoi** : le calendrier et l'historique ont besoin de données réparties dans le
+temps, impossibles à créer en une session ; passer par MongoDB garde le client hors
+ligne-first sans écrire dans sa base locale directement.
+**Alternative** : un seed SQLite embarqué (impossible à lancer depuis Bun sans accéder
+au fichier de l'appareil) ou saisir les séances à la main.
+
+## D-057 — Démarrer une séance n'avance pas le curseur
+
+**Date** : 2026-12-06
+**Décision** : `startWorkoutFromTemplate` fige `loopId` et `loopEntryId` mais ne touche
+pas au curseur. `advance` n'est appelé que par « Passer cette séance » (étape 11) et,
+à l'étape 12, par la fin de séance si `shouldAdvanceOnCompletion` est vrai.
+**Pourquoi** : une séance annulée ou non terminée ne doit pas consommer l'entrée de la
+boucle. Le curseur représente une séance réellement effectuée, pas un démarrage.
+**Alternative** : avancer au démarrage (une annulation ferait sauter une séance).
+
+## D-058 — Snapshot de séance recopié avec de nouveaux identifiants
+
+**Date** : 2026-12-06
+**Décision** : le snapshot d'une séance est une copie profonde du modèle via
+`cloneTemplateData`, avec de nouveaux ids pour blocs, items et séries. Il contient
+`templateId`, `name`, `note` et `blocks`.
+**Pourquoi** : une édition ou une suppression ultérieure du modèle ne peut modifier ni
+les identifiants ni les valeurs d'une séance déjà commencée ou terminée ; les tests
+vérifient l'égalité JSON du snapshot après ces opérations.
+**Alternative** : référencer les ids du modèle (une mise à jour réécrirait l'historique).
+
+## D-059 — Cookie de refresh scopé sur `/api/v1/auth`
+
+**Date** : 2026-12-06
+**Décision** : le cookie `refresh_token` est émis avec `path=${API_PREFIX}/auth`
+(`/api/v1/auth`), calculé depuis la constante de préfixe de l'API.
+**Pourquoi** : les routes d'authentification sont montées sous `/api/v1`. Un cookie
+scopé sur `/auth` n'était jamais envoyé à `/api/v1/auth/refresh`, d'où le 401
+« Refresh token manquant » côté web malgré un login réussi.
+**Alternative** : `path=/` (fonctionne mais expose le cookie à toutes les routes) ou
+dupliquer le préfixe dans le plugin (dérive silencieuse si le préfixe change).
+
+## D-060 — Un refresh sans issue ferme la session, SQLite attend le verrou
+
+**Date** : 2026-12-06
+**Décision** : côté mobile, l'absence de refresh token en SecureStore, une réponse
+400/401/403 ou une réponse 200 sans access token terminent la session localement sans
+nouvelle tentative. Côté SQLite, `PRAGMA busy_timeout = 5000` précède les migrations et
+un échec d'ouverture ferme la connexion native avant de réinitialiser le cache.
+**Pourquoi** : une session non récupérable renvoyait autrefois « network » et chaque
+requête 401 relançait un refresh vide ; les cycles et écritures concurrents pouvaient
+alors se heurter à « database is locked ». Attendre le verrou et ne pas laisser une
+connexion orpheline rendent le démarrage robuste après un reload ou une instance
+précédente encore ouverte.
+**Alternative** : traiter tous les 4xx comme réseau (boucle infinie de refresh) ou
+relancer les migrations à chaque échec sans fermer l'ancienne connexion.
+
+## D-061 — Repli de développement pour le refresh web cross-site
+
+**Date** : 2026-12-06
+**Décision** : hors production, l'API renvoie aussi `refreshToken` dans le corps des
+réponses web, et le client web le garde en `sessionStorage` pour l'envoyer au refresh.
+En production, la réponse web ne contient que `accessToken` et seul le cookie
+`HttpOnly` transporte le refresh token.
+**Pourquoi** : en dev, la page web (`localhost:8081`) et l'API (`192.168.x.x:3000`)
+sont cross-site ; un cookie `SameSite=Lax` n'est jamais joint à un `fetch` cross-site,
+et `SameSite=None` exige HTTPS. Le repli évite de casser l'authentification web locale
+sans dégrader la production.
+**Alternative** : servir le web depuis l'hôte de l'API en dev (contrainte manuelle),
+ou passer toute l'API locale en HTTPS avec un certificat auto-signé.
+
+## D-062 — Écran global quand la base web est verrouillée
+
+**Date** : 2026-12-06
+**Décision** : `useAppBootstrap` expose l'échec d'ouverture de SQLite ; l'application
+affiche un écran plein avec un message français et « Réessayer » (rechargement de la
+page sur le web, réouverture native ailleurs) au lieu de laisser chaque écran échouer.
+**Pourquoi** : l'OPFS n'autorise qu'un seul handle d'accès par origine. Un second
+onglet, un Fast Refresh ou un worker resté ouvert provoque
+`NoModificationAllowedError`, qui remontait en rejet non géré et laissait l'interface
+dans un état incohérent. Un point d'entrée unique rend le diagnostic et la reprise
+explicites.
+**Alternative** : gérer l'erreur écran par écran (dupliqué, et l'accueil ou
+l'entraînement restaient cassés sans message).
+
+## D-063 — Signaler une API de développement obsolète au login web
+
+**Date** : 2026-12-06
+**Décision** : après un login ou un register web en développement, si la réponse ne
+contient pas `refreshToken`, le client affiche un avertissement explicite invitant à
+redémarrer `bun run dev:api`. Le refresh web continue de privilégier le cookie et le
+repli `sessionStorage` de D-061.
+**Pourquoi** : `bun --watch` peut manquer un fichier remplacé (édition par
+renommage), et l'API continue alors de servir l'ancien code : le corps web n'a pas de
+refresh token et chaque refresh échoue en « Refresh token manquant », sans indice
+côté client. L'avertissement transforme cette panne silencieuse en action concrète.
+**Alternative** : documenter la procédure de redémarrage seulement (l'échec reste
+silencieux et se reproduit à chaque édition).
+
+## D-064 — Retour vers un parent quand l'écran n'a pas d'historique
+
+**Date** : 2026-12-06
+**Décision** : tous les boutons retour et les navigations après action passent par
+`goBack(fallback)` (`src/lib/navigation.ts`) : si `router.canGoBack()` est faux, on
+remplace l'entrée par l'écran parent naturel (`/training`, `/exercises`, `/`, ou la
+fiche d'exercice).
+**Pourquoi** : un rafraîchissement web ou un lien direct ouvre `/template/new` sans
+entrée précédente ; `router.back()` déclenche alors `GO_BACK` non géré et l'utilisateur
+ne peut plus quitter l'écran. Le même défaut touchait les éditeurs de boucle, les
+écrans d'exercice et la séance.
+**Alternative** : conditionner chaque écran individuellement (duplication et oublis).
+
+## D-065 — Rejouer les médias après un refresh de token
+
+**Date** : 2026-12-06
+**Décision** : `authEvents` expose `onTokensChanged` / `notifyTokensChanged`, émis
+après un refresh réussi ; `useMediaUri` s'y abonne et relance son téléchargement.
+**Pourquoi** : un téléchargement d'image lancé avec un token expiré pouvait échouer
+juste après le refresh et laisser une vignette vide jusqu'au remontage du composant.
+Le service média retente déjà une fois après refresh ; l'événement couvre les courses
+où cette tentative est annulée ou échoue.
+**Alternative** : dépendre d'un compteur global d'access token (couplage plus fort).
+
+## D-066 — Feuille de sélection : pied de page fixe et liste virtualisée
+
+**Date** : 2026-12-07
+**Décision** : `BottomSheet` accepte `footer` (rendu hors zone de défilement) et
+`scrollable={false}` pour laisser l'enfant gérer son propre défilement. Le sélecteur
+d'exercices utilise ces deux options : bouton de validation toujours visible et
+`FlatList` virtualisée avec chargement des pages suivantes en fin de liste.
+**Pourquoi** : le bouton de confirmation était en bas d'un `ScrollView` contenant
+100 lignes, donc invisible sans défilement, et les 100 vignettes téléchargeaient
+leurs images d'un coup (saturation du rate limit). La virtualisation ne monte que les
+lignes visibles et étale les téléchargements.
+**Alternative** : réduire la taille de page (les images des lignes visibles restaient
+toutes chargées) ou garder le défilement manuel (bouton toujours hors écran).
+
+## D-067 — Médias : limite dédiée et téléchargements bornés
+
+**Date** : 2026-12-07
+**Décision** : la route `/media/*` a sa propre limite de 1 200 requêtes/minute au lieu
+du budget global de l'API. Le cache média web plafonne à 6 téléchargements simultanés
+et mutualise les requêtes en vol pour un même chemin. Le cache natif conservait déjà
+sa limite de 4.
+**Pourquoi** : une liste d'exercices demande des dizaines d'images immuables ; elles
+consommaient le quota global et renvoyaient `RATE_LIMITED`, laissant des vignettes
+vides. Les fichiers étant immuables et authentifiés, une limite séparée est légitime.
+**Alternative** : désactiver complètement le rate limit sur les médias (aucune
+protection) ou augmenter le budget global (les autres routes en profiteraient).
+
+## D-068 — Rouge réservé aux champs invalides
+
+**Date** : 2026-12-07
+**Décision** : le token `danger` devient un vrai rouge (`#D92D20` clair,
+`#FF6B6B` sombre). `LabeledInput` l'utilise pour la bordure et le message d'erreur ;
+les erreurs de validation des éditeurs de séance/boucle, des blocs, des exercices et
+de l'authentification aussi.
+**Pourquoi** : les champs obligatoires vides (nom de séance, nom de boucle, séries)
+étaient signalés en noir, comme un simple texte, et passaient inaperçus. Le reste de
+l'interface reste sans couleur d'accent.
+**Alternative** : icône ou graisse supplémentaires seulement (moins immédiat).
+
+## D-069 — Filtres d'exercices multi-sélection avec recherche
+
+**Date** : 2026-12-07
+**Décision** : chaque facette (`bodyPart`, `muscle`, `equipment`, `type`,
+`trackingType`) devient un tableau : les valeurs d'une même facette sont combinées
+avec OR, les facettes entre elles avec AND. La feuille de filtres gagne un champ de
+recherche qui filtre les valeurs proposées. Les pills actives affichent et retirent
+une valeur à la fois.
+**Pourquoi** : l'utilisateur veut par exemple « pectoraux ou jambes » sans devoir
+relancer plusieurs recherches, et le catalogue contient assez de valeurs pour qu'une
+recherche dans les facettes soit nécessaire.
+**Alternative** : garder un seul choix par facette (demande explicite contraire).
+
+## D-070 — Une carte n'est plus pressable
+
+**Date** : 2026-12-07
+**Décision** : `Card` redevient une surface statique ; les cartes de l'onglet
+Entraînement rendent leur zone de texte pressable, à côté du bouton de menu.
+**Pourquoi** : sur le web, la carte pressable produisait un `<button>` contenant le
+`<button>` du menu, un HTML invalide et une erreur console. Un élément interactif ne
+doit jamais en contenir un autre.
+**Alternative** : superposer un pressable absolu derrière le contenu (fragile au
+touch et à l'accessibilité).
+
+## D-071 — Synchronisation visible entre appareils
+
+**Date** : 2026-12-07
+**Décision** : un pull qui applique des changements émet `remoteChangeEvents` et
+invalide tous les caches React Query ; le déclencheur manuel (`syncNow`) attend la fin
+du cycle en cours puis en lance un nouveau (`force`) ; le délai après une écriture
+locale passe de 2 s à 500 ms ; et un pull périodique de 30 s tourne tant que
+l'application est ouverte.
+**Pourquoi** : un exercice créé sur le web pouvait être poussé après le pull du mobile
+et n'être jamais retiré avant la prochaine action locale, alors que les deux écrans
+affichaient « synchronisé ». De plus, même une fois la base locale mise à jour,
+React Query servait ses anciennes données. Ces quatre changements rendent la
+propagation visible sans action de l'utilisateur.
+**Alternative** : notifications temps réel (SSE/WebSocket) — plus lourd pour un besoin
+qui tolère 30 s de latence.
+
+## D-072 — Comptes de facettes adaptatifs
+
+**Date** : 2026-12-07
+**Décision** : `getFilterValues` reçoit les filtres courants et recalcule chaque
+facette en appliquant toutes les autres sélections (recherche et favoris compris),
+mais pas la facette elle-même. Toutes les valeurs connues restent listées, avec 0
+quand elles sont exclues. Le hook utilise `keepPreviousData` pour éviter le
+clignotement des pills.
+**Pourquoi** : en choisissant « taille », l'utilisateur veut voir les muscles
+réellement disponibles et des 0 explicites (abdominaux, abducteurs) plutôt que des
+comptes globaux trompeurs. Exclure la facette de son propre comptage permet
+d'ajouter ou de retirer une valeur sans voir les autres disparaître.
+**Alternative** : compter tout le catalogue (comportement précédent, faux dès qu'un
+filtre est actif).
+
+## D-073 — Détail d'exercice en surcouche
+
+**Date** : 2026-12-07
+**Décision** : cliquer sur la vignette d'un exercice (onglet Exercices et sélecteur)
+ouvre `ExercisePreviewSheet`, une `BottomSheet` posée sur l'écran courant ; le reste
+de la liste reste monté. Le texte de la ligne garde son comportement (navigation ou
+sélection).
+**Pourquoi** : l'utilisateur veut voir le GIF sans perdre sa recherche, ses filtres,
+sa position de scroll ni le brouillon de séance en cours. Une navigation aurait
+démonté ces états.
+**Alternative** : pousser `/exercise/:id` puis restaurer le scroll à la main (fragile,
+surtout dans le sélecteur qui garde une sélection en cours).
+
+## D-074 — Tirer pour rafraîchir sur les listes
+
+**Date** : 2026-12-07
+**Décision** : un hook partagé `useSyncRefresh` force un cycle de sync puis invalide
+toutes les requêtes React Query. Il alimente le `RefreshControl` des listes séances,
+boucles et historique.
+**Pourquoi** : le pull périodique de 30 s rend la synchronisation visible, mais
+l'utilisateur veut pouvoir la déclencher lui-même au moment où il regarde l'écran.
+Centraliser évite trois copies du même enchaînement.
+**Alternative** : dupliquer le gestionnaire d'état dans chaque écran.

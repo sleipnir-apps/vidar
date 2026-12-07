@@ -9,6 +9,7 @@ import { ExerciseForm } from "@/features/exercises/exercise-form";
 import { useCreateCustomExercise } from "@/features/exercises/use-exercise-mutations";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
+import { goBack } from "@/lib/navigation";
 
 export default function NewExerciseScreen() {
   const theme = useTheme();
@@ -23,7 +24,7 @@ export default function NewExerciseScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={labels.common.cancel}
-            onPress={() => router.back()}
+            onPress={() => goBack("/exercises")}
             style={styles.back}
           >
             <Ionicons name="chevron-back" size={24} color={theme.text} />

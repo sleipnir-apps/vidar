@@ -48,3 +48,13 @@ test("unpinning makes an entry eligible again", async () => {
   await cache.setPins(USER_ID, []);
   expect(await cache.evictionCandidates(USER_ID)).toHaveLength(1);
 });
+
+test("pinnedExerciseIds lists the exercises the pin query keeps cached", async () => {
+  await seed("/media/a.jpg", "e1", 100, "2026-01-01T10:00:00.000Z");
+  await seed("/media/b.jpg", "e2", 100, "2026-01-01T10:00:00.000Z");
+  await cache.setPins(USER_ID, ["e1", "e2"]);
+  expect((await cache.pinnedExerciseIds(USER_ID)).sort()).toEqual(["e1", "e2"]);
+
+  await cache.setPins(USER_ID, ["e2"]);
+  expect(await cache.pinnedExerciseIds(USER_ID)).toEqual(["e2"]);
+});

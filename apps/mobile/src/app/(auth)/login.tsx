@@ -70,7 +70,7 @@ export default function LoginScreen() {
           />
 
           {error ? (
-            <Text style={[styles.error, { color: theme.text }]}>{authErrorMessage(error)}</Text>
+            <Text style={[styles.error, { color: theme.danger }]}>{authErrorMessage(error)}</Text>
           ) : null}
 
           <Button
