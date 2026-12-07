@@ -27,6 +27,14 @@ interface Facet {
   options: Array<{ value: string; count: number }>;
 }
 
+/** Alphabetical, with values excluded by the current filters (count 0) last. */
+function sortOptions(options: Facet["options"]): Facet["options"] {
+  return [...options].sort((a, b) => {
+    if ((a.count === 0) !== (b.count === 0)) return a.count === 0 ? 1 : -1;
+    return a.value.localeCompare(b.value, "fr", { sensitivity: "base" });
+  });
+}
+
 /** Facet filters, all computed from the local database (offline capable). */
 export function FilterSheet({ visible, onClose, filters, onChange, values }: FilterSheetProps) {
   const theme = useTheme();
@@ -69,8 +77,10 @@ export function FilterSheet({ visible, onClose, filters, onChange, values }: Fil
   const visibleFacets = facets
     .map((facet) => ({
       ...facet,
-      options: facet.options.filter(
-        (option) => needle.length === 0 || option.value.toLowerCase().includes(needle)
+      options: sortOptions(
+        facet.options.filter(
+          (option) => needle.length === 0 || option.value.toLowerCase().includes(needle)
+        )
       ),
     }))
     .filter((facet) => facet.options.length > 0);
