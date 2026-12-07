@@ -14,6 +14,12 @@ import { useThemeMode } from "@/store/theme.store";
 
 void SplashScreen.preventAutoHideAsync();
 
+/** Runs the per-user sync runtime inside the providers it depends on. */
+function SessionRuntime() {
+  useSessionRuntime();
+  return null;
+}
+
 function RootNavigator() {
   const { status } = useSession();
   const isAuthenticated = status === "authenticated";
@@ -36,8 +42,6 @@ export default function RootLayout() {
   const mode = useThemeMode();
   const theme = useTheme();
   const scheme = mode === "system" ? systemScheme : mode;
-
-  useSessionRuntime();
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
@@ -77,6 +81,7 @@ export default function RootLayout() {
 
   return (
     <AppProviders>
+      <SessionRuntime />
       <ThemeProvider value={navigationTheme}>
         <Head>
           <title>vidar</title>
