@@ -1,6 +1,7 @@
-import type { ExerciseDto, SyncPullResponse } from "@template/contracts";
+import type { ExerciseDto, SessionDto, SyncPullResponse } from "@template/contracts";
 import { beforeEach, expect, test } from "bun:test";
 
+import { SessionRepository } from "@/data/session.repository";
 import { runMigrations } from "@/db/migrations";
 import { SyncStateRepository } from "@/data/sync-state.repository";
 import { pullAll, shouldApplyChange } from "@/sync/sync-apply";
@@ -125,3 +126,51 @@ test("last-write-wins never overwrites a strictly newer local edit", async () =>
   const older = await shouldApplyChange(db, USER_ID, "exercise", "e1", "2026-01-01T10:00:06.000Z");
   expect(older).toBe(true);
 });
+
+test("a finished session is never resurrected by a newer in-progress copy", async () => {
+  const sessions = new SessionRepository(db);
+  const finished = sessionDto("s1", "2026-01-01T10:00:10.000Z", "completed");
+  await sessions.applyPull(USER_ID, finished, finished.updatedAt, null);
+
+  const incoming = sessionDto("s1", "2026-01-01T10:00:20.000Z", "in_progress");
+  expect(
+    await shouldApplyChange(db, USER_ID, "session", "s1", incoming.updatedAt, incoming.status)
+  ).toBe(false);
+
+  const completedAgain = sessionDto("s1", "2026-01-01T10:00:30.000Z", "completed");
+  expect(
+    await shouldApplyChange(
+      db,
+      USER_ID,
+      "session",
+      "s1",
+      completedAgain.updatedAt,
+      completedAgain.status
+    )
+  ).toBe(true);
+});
+
+function sessionDto(id: string, updatedAt: string, status: SessionDto["status"]): SessionDto {
+  return {
+    id,
+    templateId: null,
+    loopId: null,
+    loopEntryId: null,
+    status,
+    startedAt: "2026-01-01T09:00:00.000Z",
+    endedAt: status === "in_progress" ? null : updatedAt,
+    countedInLoop: false,
+    snapshot: { templateId: null, name: `Séance ${id}`, note: null, blocks: [] },
+    performed: [],
+    notes: null,
+    restEndsAt: null,
+    currentStepIndex: 0,
+    pendingRating: null,
+    restDurationSec: null,
+    restStepIndex: null,
+    pausedMs: 0,
+    createdAt: "2026-01-01T09:00:00.000Z",
+    updatedAt,
+    deletedAt: null,
+  };
+}

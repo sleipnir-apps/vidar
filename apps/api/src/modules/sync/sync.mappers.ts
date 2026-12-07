@@ -48,6 +48,11 @@ interface SessionDocument extends SyncDocument {
   performed: unknown[];
   notes: string | null;
   restEndsAt: Date | null;
+  currentStepIndex: number;
+  pendingRating: number | null;
+  restDurationSec: number | null;
+  restStepIndex: number | null;
+  pausedMs: number;
 }
 
 interface SettingsDocument extends SyncDocument {
@@ -118,6 +123,11 @@ export function toSessionDto(document: SyncDocument): SessionDto {
     performed: session.performed as SessionDto["performed"],
     notes: session.notes,
     restEndsAt: nullableIso(session.restEndsAt),
+    currentStepIndex: session.currentStepIndex ?? 0,
+    pendingRating: session.pendingRating ?? null,
+    restDurationSec: session.restDurationSec ?? null,
+    restStepIndex: session.restStepIndex ?? null,
+    pausedMs: session.pausedMs ?? 0,
     createdAt: iso(session.createdAt as Date),
     updatedAt: iso(session.updatedAt),
     deletedAt: nullableIso(session.deletedAt),

@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { MonthCalendar } from "@/components/home/month-calendar";
+import { ResumeBanner } from "@/components/session/resume-banner";
 import { SettingsSheet } from "@/components/settings-sheet";
 import { SyncIndicator } from "@/components/sync-indicator";
 import { ActionSheetContent, type ActionSheetItem } from "@/components/ui/action-sheet-content";
@@ -24,6 +25,7 @@ import {
   useSessionsForDay,
   useStartSession,
 } from "@/features/sessions/use-sessions";
+import { useInProgressSession } from "@/features/sessions/use-live-session";
 import { useRoutineAction, useRoutines } from "@/features/training/use-routines";
 import { useTemplates } from "@/features/training/use-templates";
 import { useTheme } from "@/hooks/use-theme";
@@ -44,6 +46,7 @@ export default function HomeScreen() {
   const { templates } = useTemplates();
   const action = useRoutineAction();
   const startSession = useStartSession();
+  const liveSession = useInProgressSession();
 
   const templateById = useMemo(() => {
     const map = new Map<string, WorkoutTemplateDto>();
@@ -62,6 +65,20 @@ export default function HomeScreen() {
         onSuccess: (session) => router.push(`/session/${session.id}`),
         onError: (error) => {
           const code = startErrorMessage(error);
+          if (code === "alreadyInProgress") {
+            showAlert(labels.home.startAlreadyInProgress, undefined, [
+              { text: labels.common.cancel, style: "cancel" },
+              {
+                text: labels.home.resumeAction,
+                onPress: () => {
+                  if (liveSession.session) {
+                    router.push(`/session/${liveSession.session.id}`);
+                  }
+                },
+              },
+            ]);
+            return;
+          }
           const message =
             code === "templateNotFound"
               ? labels.home.startTemplateNotFound
@@ -112,6 +129,8 @@ export default function HomeScreen() {
             onPress={() => setSettingsOpen(true)}
           />
         </View>
+
+        <ResumeBanner />
 
         <MonthCalendar
           month={month}

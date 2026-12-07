@@ -34,6 +34,7 @@ export default (): ExpoConfig => {
     },
     android: {
       package: BASE_PACKAGE,
+      permissions: ["SCHEDULE_EXACT_ALARM", "VIBRATE"],
       adaptiveIcon: {
         backgroundColor: "#E6F4FE",
         foregroundImage: "./src/assets/images/android-icon-foreground.png",
@@ -67,6 +68,8 @@ export default (): ExpoConfig => {
       "expo-image",
       "expo-font",
       "expo-web-browser",
+      "expo-notifications",
+      "expo-audio",
     ],
     experiments: {
       typedRoutes: true,

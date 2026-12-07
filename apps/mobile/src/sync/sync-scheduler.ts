@@ -56,9 +56,11 @@ export function startSyncScheduler(db: SqlDatabase, userId: string): () => void 
     if (next === "active") cycle();
   });
 
-  const unsubscribeWrites = localWriteEvents.subscribe(() => {
+  const unsubscribeWrites = localWriteEvents.subscribe((options) => {
     if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(cycle, LOCAL_WRITE_DEBOUNCE_MS);
+    const delay = options.delayMs ?? LOCAL_WRITE_DEBOUNCE_MS;
+    debounceTimer = delay <= 0 ? null : setTimeout(cycle, delay);
+    if (delay <= 0) cycle();
   });
 
   const pollTimer = setInterval(cycle, PERIODIC_PULL_MS);

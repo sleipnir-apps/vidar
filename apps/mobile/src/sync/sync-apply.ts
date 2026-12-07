@@ -25,6 +25,7 @@ import { ENTITY_TABLES } from "./sync-types";
 interface LocalVersion {
   updated_at: string;
   sync_state: string;
+  status?: string;
 }
 
 /** Last-write-wins: never overwrite a strictly newer local edit. */
@@ -33,16 +34,26 @@ export async function shouldApplyChange(
   userId: string,
   entityType: keyof typeof ENTITY_TABLES,
   id: string,
-  incomingUpdatedAt: string
+  incomingUpdatedAt: string,
+  incomingStatus?: string
 ): Promise<boolean> {
   const table = ENTITY_TABLES[entityType];
   const local = await db.getFirstAsync<LocalVersion>(
-    `SELECT updated_at, sync_state FROM ${table} WHERE id = ? ${
+    `SELECT updated_at, sync_state${entityType === "session" ? ", status" : ""} FROM ${table} WHERE id = ? ${
       entityType === "exercise" ? "AND (user_id = ? OR source = 'catalog')" : "AND user_id = ?"
     }`,
     [id, userId]
   );
   if (!local) return true;
+  // A finished workout is final on this device: an older in-progress copy can
+  // never resurrect it.
+  if (
+    entityType === "session" &&
+    incomingStatus === "in_progress" &&
+    local.status !== "in_progress"
+  ) {
+    return false;
+  }
   if (local.updated_at > incomingUpdatedAt) return false;
   if (local.updated_at === incomingUpdatedAt && local.sync_state !== "synced") return false;
   return true;
@@ -105,7 +116,18 @@ export async function applyPullPage(
 
   for (const change of changes.session) {
     const session = SessionDtoSchema.parse(change.data);
-    if (!(await shouldApplyChange(db, userId, "session", change.id, session.updatedAt))) continue;
+    if (
+      !(await shouldApplyChange(
+        db,
+        userId,
+        "session",
+        change.id,
+        session.updatedAt,
+        session.status
+      ))
+    ) {
+      continue;
+    }
     await sessions.applyPull(userId, session, change.serverUpdatedAt, change.deletedAt);
   }
 

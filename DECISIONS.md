@@ -914,3 +914,131 @@ boucles et historique.
 l'utilisateur veut pouvoir la déclencher lui-même au moment où il regarde l'écran.
 Centraliser évite trois copies du même enchaînement.
 **Alternative** : dupliquer le gestionnaire d'état dans chaque écran.
+
+## D-075 — État live pur et identifiants d'étape stables
+
+**Date** : 2026-12-07
+**Décision** : le déroulé est une machine à états pure (`buildPlan`, `validateStep`,
+`applyRating`, `goTo`, `skipRest`, `finishSession`) stockée dans le JSON `sessions.data`.
+Chaque pas reçoit l'identifiant `${set.id}:${round}`, réutilisé comme identifiant de la
+série réalisée.
+**Pourquoi** : la reconstruction du plan après une édition ne doit jamais perdre les
+séries validées ; un identifiant déterministe permet de les retrouver sans table de
+correspondance. Tester les transitions sans React ni SQLite garde le comportement
+prévisible et couvre les cas superset/circuit.
+**Alternative** : identifiants aléatoires + table de mapping persistée (plus de données
+et de migrations pour aucun gain).
+
+## D-076 — Repos par timestamp, pas par intervalle décompté
+
+**Date** : 2026-12-07
+**Décision** : `restEndsAt` est une date absolue accompagnée de `restDurationSec` et de
+l'index de l'étape. Seul `RestTimer` déclenche un rendu toutes les 500 ms ; le reste de
+l'écran n'est pas recalculé. Le dernier pas de la séance et les pas intermédiaires d'un
+superset/circuit n'ont pas de repos.
+**Pourquoi** : un intervalle décompté dérive quand l'app passe en arrière-plan ou que le
+téléphone se verrouille ; un timestamp se réconcilie au retour au premier plan. Isoler
+le tick évite de re-rendre toute la séance cinq fois par seconde.
+**Alternative** : compteur en mémoire synchronisé par `setInterval` (faux après une
+suspension, et re-render global).
+
+## D-077 — Une seule notification de repos à la fois
+
+**Date** : 2026-12-07
+**Décision** : la validation programme une notification locale à `restEndsAt` sur le
+canal Android `rest-timer` (importance haute). Toute nouvelle validation, fin, abandon
+ou « Passer » annule la précédente. La permission est demandée au premier lancement
+d'une séance, avec une explication française, et le refus est mémorisé dans un réglage
+applicatif. Sur le web, le module est un no-op.
+**Pourquoi** : plusieurs notifications empilées seraient du bruit ; une seule date
+future suffit et reste cohérente avec le chrono visuel. Mémoriser la demande évite de
+harceler l'utilisateur à chaque séance.
+**Alternative** : programmer à chaque série sans annulation (notifications fantômes
+après avoir passé le repos).
+
+## D-078 — Écran allumé manuellement, réglage persistant
+
+**Date** : 2026-12-07
+**Décision** : `expo-keep-awake` est activé/désactivé par des appels manuels
+(`activateKeepAwakeAsync` / `deactivateKeepAwake`) pilotés par un réglage applicatif,
+actif par défaut. Le réglage est modifiable dans la feuille Options pendant la séance.
+**Pourquoi** : le hook conditionnel de la librairie ne permet pas de changer d'état en
+cours de séance sans démonter l'écran ; les appels manuels suivent le réglage et
+libèrent le verrou au départ de l'écran.
+**Alternative** : garder l'écran allumé en permanence (consommation inutile).
+
+## D-079 — Records locaux, séparés par variante
+
+**Date** : 2026-12-07
+**Décision** : aucun record n'est stocké. `computeRecords` recalcule poids max, reps max,
+1RM estimé (Epley, 1–12 reps), reps à un poids donné, volume de séance, durée et
+distance à partir des séries de travail terminées, globalement et par variante. Le
+volume n'existe que pour `weight_reps`.
+**Pourquoi** : une correction ou une suppression de séance doit immédiatement changer
+les records ; les stocker créerait des doublons à invalider. Une variante change le
+mouvement, donc battre un record en variante ne doit pas battre celui de la variante de
+référence. L'Epley n'est pas fiable au-delà de 12 répétitions.
+**Alternative** : table de records persistée et reconstruite à chaque écriture (plus
+complexe, sujette aux désynchronisations).
+
+## D-080 — Éditions de plan : instantané puis modèle
+
+**Date** : 2026-12-07
+**Décision** : toute édition depuis Options modifie toujours l'instantané de la séance ;
+l'option « définitif » répercute la même édition sur le modèle dans la même transaction,
+puis reconstruit le plan et réconcilie le curseur. Les séries validées restent des
+séries réalisées même si leur pas disparaît du plan. La suppression de la dernière
+série validée d'un exercice est refusée par le repository (`lastSet`).
+**Pourquoi** : la séance doit rester modifiable sans altérer le programme par accident,
+et inversement une édition volontairement permanente doit survivre à la séance. Garder
+les séries réalisées préserve l'historique et le volume. Refuser la suppression évite
+un résultat incohérent (série validée sans position planifiable).
+**Alternative** : éditer directement le modèle puis re-snapshotter (perte des séries en
+cours et des notes).
+
+## D-081 — Récapitulatif indépendant du modèle
+
+**Date** : 2026-12-07
+**Décision** : le récapitulatif lit uniquement la séance terminée (instantané +
+séries réalisées). La note est éditable, la suppression est logique, et la correction
+d'une série passe par le repository puis recalcule volume, records et comparaison. La
+comparaison utilise des icônes et des deltas signés, jamais des couleurs.
+**Pourquoi** : un modèle édité ou supprimé ne doit pas changer un récapitulatif passé.
+Les couleurs seules seraient inaccessibles (daltonisme) et le thème noir et blanc les
+rend ambiguës.
+**Alternative** : recalculer depuis le modèle courant (faux dès qu'il change).
+
+## D-082 — LWW spécifique aux séances
+
+**Date** : 2026-12-07
+**Décision** : en plus du LWW global, une séance locale terminée n'est jamais remplacée
+par un pull `in_progress`, même plus récent. Une séance terminée plus récente remplace
+bien une séance en cours. Chaque action live met en file l'agrégat complet.
+**Pourquoi** : un appareil resté hors ligne peut pousser une copie en cours après que
+l'autre appareil a terminé la séance ; ressusciter la séance en cours perdrait la fin et
+l'avancement de boucle. L'agrégat complet rend le pull auto-suffisant.
+**Alternative** : accepter le LWW brut (séance terminée écrasée par une copie obsolète).
+
+## D-083 — Bannière de reprise et fin en avance après 12 h
+
+**Date** : 2026-12-07
+**Décision** : Accueil et Entraînement affichent une bannière pour la séance en cours
+(nom, temps écoulé, séries validées) avec Reprendre/Abandonner, sans réseau. Au-delà de
+12 h, elle propose aussi « Terminer en avance ». Les autres séances en cours sont
+signalées par « Autre séance en cours · n ».
+**Pourquoi** : l'utilisateur doit retrouver une séance interrompue sans chercher, et une
+séance très ancienne ne doit pas rester éternellement en cours. Le signalement évite de
+masquer une séance venue d'un autre appareil.
+**Alternative** : supprimer automatiquement les séances anciennes (perte de données non
+demandée).
+
+## D-084 — Réordonnancement par flèches, pas par glisser-déposer
+
+**Date** : 2026-12-07
+**Décision** : la feuille Options réordonne les exercices non commencés avec des flèches
+haut/bas. Le glisser-déposer est volontairement absent de cette itération.
+**Pourquoi** : les flèches offrent une cible de 48 dp, un libellé d'accessibilité et un
+comportement identique sur Android, iOS et web, sans dépendre du geste ni de la
+virtualisation. Le déplacement reste borné aux blocs dont aucune série n'est validée.
+**Alternative** : ajouter `react-native-draggable-flatlist` (dépendance et gestes
+supplémentaires pour un gain marginal dans une feuille modale).

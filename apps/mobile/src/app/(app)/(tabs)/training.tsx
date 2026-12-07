@@ -5,6 +5,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "rea
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ActionSheetContent, type ActionSheetItem } from "@/components/ui/action-sheet-content";
+import { ResumeBanner } from "@/components/session/resume-banner";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -41,6 +42,9 @@ export default function TrainingScreen() {
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
       <ScreenHeader title={labels.training.title} />
+      <View style={styles.banner}>
+        <ResumeBanner />
+      </View>
       <View style={styles.segments}>
         <SegmentedControl
           value={tab}
@@ -408,6 +412,10 @@ function LoopsList() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
+  banner: {
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two,
+  },
   segments: {
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.two,

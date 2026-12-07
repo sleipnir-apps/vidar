@@ -292,6 +292,22 @@ export const migrations: Migration[] = [
       `CREATE INDEX sessions_loop_idx ON sessions (user_id, loop_id)`,
     ],
   },
+  {
+    version: 3,
+    name: "live_session",
+    statements: [
+      // Performed sets need their position inside the exercise to replay the
+      // same slot next time; the old `set_index` was global to the session.
+      `ALTER TABLE session_sets ADD COLUMN exercise_set_index INTEGER`,
+      `CREATE INDEX session_sets_exercise_idx ON session_sets (exercise_id)`,
+      `CREATE INDEX session_sets_session_exercise_idx
+        ON session_sets (session_id, exercise_id)`,
+      // Pre-fill, records and comparison all walk finished sessions newest
+      // first, optionally for one template or one exercise.
+      `CREATE INDEX sessions_finished_idx ON sessions (user_id, status, finished_at DESC)`,
+      `CREATE INDEX sessions_template_idx ON sessions (user_id, template_id, started_at DESC)`,
+    ],
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.reduce(

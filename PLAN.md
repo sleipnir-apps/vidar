@@ -892,8 +892,8 @@ cours » ; la consommation du curseur à la fin de séance est branchée à l'é
   volontairement vide à cette étape)
 - [x] Étape 10 — Modèles de séance
 - [x] Étape 11 — Boucles et Accueil
-- [ ] Étape 12 — Déroulé de séance
-- [ ] Étape 13 — Historique et calendrier
+- [x] Étape 12 — Déroulé de séance
+- [x] Étape 13 — Historique et calendrier
 - [ ] Étape 14 — Finitions et contrôle qualité
 
 ### Journal — 2026-12-06, socle mobile
@@ -916,3 +916,21 @@ nécessaire. Tests ajoutés : règles de curseur, duplication profonde, invarian
 boucle active, réconciliation après pull, immutabilité du snapshot, agrégation
 calendrier, migration et aller-retour de synchronisation vers un client vierge.
 Décisions : D-047 à D-058.
+
+### Journal — 2026-12-07, mode live, récapitulatif et historique
+
+Livré sur `feat/live-session` : machine à états pure et persistée (plan aplati, curseur,
+repos par timestamp, notation en attente, segments, variantes), écran live complet
+(en-tête, tours, barre de progression, chrono compact, saisie ancrée en bas, notation,
+pilules d'étapes, options), éditions de plan répercutables ou permanentes, chrono de
+repos avec son/haptique, notifications locales Android, `expo-keep-awake`, reprise de
+séance, fin normale/en avance avec choix de comptage, récapitulatif indépendant du
+modèle (volume, records, comparaison, note, correction, suppression) et historique
+groupé par mois avec filtres, recherche et pagination. Les records sont recalculés
+localement à partir des séries de travail, séparés par variante ; l'Epley est borné à
+12 répétitions. Migration 3 ajoute `exercise_set_index` et les index d'historique ;
+`/sync/push` et `/sync/pull` transportent les nouveaux champs live, et une séance
+terminée ne peut plus être remplacée par une copie en cours. Tests ajoutés : plan et
+transitions live, records/préremplissage/comparaison, actions persistées du repository,
+éditions permanentes, fin sans série, LWW spécifique aux séances. Décisions : D-075 à
+D-082.

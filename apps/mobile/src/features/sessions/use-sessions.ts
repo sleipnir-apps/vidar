@@ -113,15 +113,23 @@ export function useCancelSession() {
 }
 
 /** Sessions counted in the calendar, used by the history tab. */
-export function useFinishedSessions(limit = 50) {
+export function useFinishedSessions(
+  options: {
+    filter?: "all" | "completed" | "ended_early";
+    search?: string;
+    limit?: number;
+  } = {}
+) {
   const userId = useUserId();
+  const filter = options.filter ?? "all";
+  const search = options.search ?? "";
+  const limit = options.limit ?? 300;
   const query = useQuery({
-    queryKey: ["sessions", userId, "finished", limit],
+    queryKey: ["sessions", userId, "finished", filter, search, limit],
     enabled: userId.length > 0,
     queryFn: async () => {
       const db = await getDatabase();
-      const sessions = await new SessionRepository(db).list(userId, limit);
-      return sessions.filter((session) => session.status !== "in_progress");
+      return new SessionRepository(db).listHistory(userId, { filter, search, limit });
     },
   });
   return { sessions: query.data ?? [], isLoading: query.isLoading };
@@ -131,6 +139,7 @@ function invalidateSessions(queryClient: ReturnType<typeof useQueryClient>, user
   void queryClient.invalidateQueries({ queryKey: ["session-calendar", userId] });
   void queryClient.invalidateQueries({ queryKey: ["sessions-day", userId] });
   void queryClient.invalidateQueries({ queryKey: ["sessions", userId] });
+  void queryClient.invalidateQueries({ queryKey: ["sessions-in-progress", userId] });
 }
 
 /** True when starting is impossible; the UI explains why. */

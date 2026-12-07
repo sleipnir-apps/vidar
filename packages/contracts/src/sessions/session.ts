@@ -71,6 +71,15 @@ export const SessionDataBaseSchema = z.object({
   performed: z.array(PerformedExerciseSchema).max(100).default([]),
   notes: z.string().max(4000).nullable().default(null),
   restEndsAt: NullableIsoDateTimeSchema,
+  /** Step currently shown in live mode (index into the derived plan). */
+  currentStepIndex: z.number().int().nonnegative().default(0),
+  /** Validated step whose rating sheet is still waiting for "OK". */
+  pendingRating: z.number().int().nonnegative().nullable().default(null),
+  /** Rest started by the last validated step, kept for the progress bar. */
+  restDurationSec: z.number().int().nonnegative().nullable().default(null),
+  restStepIndex: z.number().int().nonnegative().nullable().default(null),
+  /** Time spent paused; always 0 until a pause feature exists. */
+  pausedMs: z.number().int().nonnegative().default(0),
 });
 export type SessionDataBase = z.infer<typeof SessionDataBaseSchema>;
 
@@ -107,6 +116,11 @@ export const SessionDtoSchema = z.object({
   performed: z.array(PerformedExerciseSchema),
   notes: z.string().nullable(),
   restEndsAt: NullableIsoDateTimeSchema,
+  currentStepIndex: z.number().int().nonnegative(),
+  pendingRating: z.number().int().nonnegative().nullable(),
+  restDurationSec: z.number().int().nonnegative().nullable(),
+  restStepIndex: z.number().int().nonnegative().nullable(),
+  pausedMs: z.number().int().nonnegative(),
   createdAt: IsoDateTimeSchema,
   updatedAt: IsoDateTimeSchema,
   deletedAt: NullableIsoDateTimeSchema,

@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -27,6 +27,17 @@ import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
 import { showAlert } from "@/lib/alert";
 import { goBack } from "@/lib/navigation";
+import type { TrackingType } from "@template/contracts";
+import type { ExerciseRecords, BestSet } from "@/domain/session-records";
+import { bestWorkSet } from "@/domain/session-records";
+import {
+  formatDay,
+  formatDayLabel,
+  formatDistance,
+  formatRest,
+  formatWeight,
+} from "@/domain/format";
+import { useExerciseHistory, useExerciseRecords } from "@/features/sessions/use-live-session";
 
 export default function ExerciseDetailScreen() {
   const theme = useTheme();
@@ -35,6 +46,8 @@ export default function ExerciseDetailScreen() {
   const id = typeof params.id === "string" ? params.id : "";
   const { exercise, isLoading } = useExercise(id);
   const { variants } = useVariants(id);
+  const exerciseHistory = useExerciseHistory(id);
+  const exerciseRecords = useExerciseRecords(id, exercise?.trackingType);
   const suggestions = useVariantSuggestions(exercise);
   const toggleFavorite = useToggleFavorite();
   const createVariant = useCreateVariant(id);
@@ -44,6 +57,12 @@ export default function ExerciseDetailScreen() {
   const [variantsOpen, setVariantsOpen] = useState(false);
   const [variantLabel, setVariantLabel] = useState("");
   const [linkedExerciseId, setLinkedExerciseId] = useState<string | null>(null);
+
+  const variantLabels = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const variant of variants) map.set(variant.id, variant.label);
+    return map;
+  }, [variants]);
 
   const gif = useMediaUri(exercise?.id, exercise?.gifUrl, "gif");
   const isCustom = exercise?.source === "custom";
@@ -217,6 +236,54 @@ export default function ExerciseDetailScreen() {
           />
         </View>
 
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            {labels.history.exerciseHistoryTitle}
+          </Text>
+          {exerciseRecords.records ? (
+            <RecordsCard
+              records={exerciseRecords.records}
+              trackingType={exercise.trackingType}
+              variantLabels={variantLabels}
+            />
+          ) : null}
+          {exerciseHistory.groups.length === 0 ? (
+            <Text style={[styles.muted, { color: theme.textSecondary }]}>
+              {labels.history.exerciseHistoryEmpty}
+            </Text>
+          ) : (
+            exerciseHistory.groups.slice(0, 20).map((group) => {
+              const best = bestWorkSet(group.sets, exercise.trackingType);
+              return (
+                <Pressable
+                  key={group.sessionId}
+                  accessibilityRole="button"
+                  accessibilityLabel={labels.history.exerciseHistoryTitle}
+                  onPress={() => router.push(`/session/${group.sessionId}`)}
+                  style={({ pressed }) => [
+                    styles.historyRow,
+                    { borderColor: theme.border },
+                    pressed && { opacity: 0.6 },
+                  ]}
+                >
+                  <View style={styles.historyText}>
+                    <Text style={[styles.historyDate, { color: theme.text }]}>
+                      {formatDayLabel(formatDay(group.startedAt))}
+                    </Text>
+                    <Text style={[styles.mutedLeft, { color: theme.textSecondary }]}>
+                      {labels.history.exerciseHistoryMeta(
+                        group.sets.length,
+                        bestLabel(best, exercise.trackingType)
+                      )}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={theme.textSecondary} />
+                </Pressable>
+              );
+            })
+          )}
+        </View>
+
         {isCustom ? (
           <View style={styles.section}>
             <Button
@@ -280,6 +347,104 @@ export default function ExerciseDetailScreen() {
         />
       </BottomSheet>
     </SafeAreaView>
+  );
+}
+
+function bestLabel(best: BestSet | null, trackingType: TrackingType): string {
+  if (!best) return labels.history.noBestSet;
+  switch (trackingType) {
+    case "weight_reps":
+      return `${formatWeight(best.weightKg)} × ${best.reps ?? "—"}`;
+    case "bodyweight_reps":
+    case "reps":
+      return `${best.reps ?? 0} reps`;
+    case "duration":
+      return formatRest(best.durationSec ?? 0);
+    case "distance":
+      return formatDistance(best.distanceM);
+  }
+}
+
+function RecordsCard({
+  records,
+  trackingType,
+  variantLabels,
+}: {
+  records: ExerciseRecords;
+  trackingType: TrackingType;
+  variantLabels: Map<string, string>;
+}) {
+  const theme = useTheme();
+  const variants = Object.entries(records.byVariant);
+  return (
+    <Card style={styles.records}>
+      <Text style={[styles.recordsTitle, { color: theme.text }]}>
+        {labels.history.recordsTitle}
+      </Text>
+      <RecordLines records={records} trackingType={trackingType} />
+      <Text style={[styles.recordsHint, { color: theme.textSecondary }]}>
+        {labels.history.recordsByVariant}
+      </Text>
+      {variants.map(([variantId, variantRecords]) => (
+        <View key={variantId} style={[styles.variantRecords, { borderColor: theme.border }]}>
+          <Text style={[styles.variantName, { color: theme.textSecondary }]}>
+            {variantLabels.get(variantId) ?? variantId}
+          </Text>
+          <RecordLines records={variantRecords} trackingType={trackingType} />
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+function RecordLines({
+  records,
+  trackingType,
+}: {
+  records: ExerciseRecords;
+  trackingType: TrackingType;
+}) {
+  const theme = useTheme();
+  const lines: string[] = [];
+  if (records.maxWeightKg) {
+    lines.push(labels.history.recordWeight(formatWeight(records.maxWeightKg.value)));
+  }
+  if (records.bestOneRm) {
+    lines.push(labels.history.recordOneRm(formatWeight(records.bestOneRm.value)));
+  }
+  if (records.maxReps) {
+    lines.push(labels.history.recordReps(records.maxReps.value));
+  }
+  if (records.maxSessionVolume) {
+    lines.push(
+      labels.history.recordVolume(
+        labels.history.volumeKg(
+          records.maxSessionVolume.value.toLocaleString("fr-FR", {
+            maximumFractionDigits: 1,
+          })
+        )
+      )
+    );
+  }
+  if (records.maxDurationSec) {
+    lines.push(labels.history.recordDuration(formatRest(records.maxDurationSec.value)));
+  }
+  if (records.maxDistanceM) {
+    lines.push(labels.history.recordDistance(formatDistance(records.maxDistanceM.value)));
+  }
+  if (trackingType === "weight_reps") {
+    for (const entry of records.maxRepsAtWeight.slice(0, 3)) {
+      lines.push(labels.history.repsAtWeight(entry.value, formatWeight(entry.weightKg)));
+    }
+  }
+  return (
+    <View style={styles.recordLines}>
+      {lines.map((line) => (
+        <Text key={line} style={[styles.recordLine, { color: theme.text }]}>
+          {line}
+        </Text>
+      ))}
+    </View>
   );
 }
 
@@ -412,6 +577,54 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.sm,
     lineHeight: 20,
     textAlign: "center",
+  },
+  mutedLeft: {
+    fontSize: FontSizes.sm,
+    lineHeight: 20,
+    fontVariant: ["tabular-nums"],
+  },
+  historyRow: {
+    minHeight: MinTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.two,
+    paddingVertical: Spacing.two,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  historyText: {
+    flex: 1,
+    gap: 2,
+  },
+  historyDate: {
+    fontSize: FontSizes.md,
+    fontWeight: 600,
+  },
+  records: {
+    gap: Spacing.two,
+  },
+  recordsTitle: {
+    fontSize: FontSizes.md,
+    fontWeight: 700,
+  },
+  recordsHint: {
+    fontSize: FontSizes.xs,
+    lineHeight: 16,
+  },
+  recordLines: {
+    gap: 2,
+  },
+  recordLine: {
+    fontSize: FontSizes.sm,
+    fontVariant: ["tabular-nums"],
+  },
+  variantRecords: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: Spacing.two,
+    gap: 2,
+  },
+  variantName: {
+    fontSize: FontSizes.sm,
+    fontWeight: 700,
   },
   suggestions: {
     gap: Spacing.two,
