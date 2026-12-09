@@ -1,6 +1,7 @@
 import type { PerformedSegment, SetTarget, TrackingType } from "@template/contracts";
 
 import { formatDistance } from "@/domain/format";
+import { labels } from "@/i18n/labels.fr";
 
 export type SegmentField = "weightKg" | "reps" | "durationSec" | "distanceM";
 
@@ -11,49 +12,48 @@ export interface SegmentFieldConfig {
   label: string;
   unit: string;
   duration: boolean;
+  /** Weight can be negative when it represents assistance. */
+  allowNegative?: boolean;
 }
 
-/** Fields shown for one tracking type, with their stepper increments. */
+/**
+ * Fields shown for one tracking type. Weight is always present for both
+ * weighted and bodyweight exercises: bodyweight simply starts empty (optional
+ * signed charge) instead of disappearing.
+ */
 export function fieldsFor(trackingType: TrackingType): SegmentFieldConfig[] {
+  const weight: SegmentFieldConfig = {
+    field: "weightKg",
+    step: 2.5,
+    integer: false,
+    label: labels.session.weight,
+    unit: "kg",
+    duration: false,
+    allowNegative: true,
+  };
+  const reps: SegmentFieldConfig = {
+    field: "reps",
+    step: 1,
+    integer: true,
+    label: labels.session.reps,
+    unit: "",
+    duration: false,
+  };
+
   switch (trackingType) {
     case "weight_reps":
-      return [
-        {
-          field: "weightKg",
-          step: 2.5,
-          integer: false,
-          label: "Poids",
-          unit: "kg",
-          duration: false,
-        },
-        {
-          field: "reps",
-          step: 1,
-          integer: true,
-          label: "Répétitions",
-          unit: "",
-          duration: false,
-        },
-      ];
+      return [weight, reps];
     case "bodyweight_reps":
+      return [weight, reps];
     case "reps":
-      return [
-        {
-          field: "reps",
-          step: 1,
-          integer: true,
-          label: "Répétitions",
-          unit: "",
-          duration: false,
-        },
-      ];
+      return [reps];
     case "duration":
       return [
         {
           field: "durationSec",
           step: 5,
           integer: true,
-          label: "Durée",
+          label: labels.session.durationField,
           unit: "",
           duration: true,
         },
@@ -64,7 +64,7 @@ export function fieldsFor(trackingType: TrackingType): SegmentFieldConfig[] {
           field: "distanceM",
           step: 10,
           integer: false,
-          label: "Distance",
+          label: labels.session.distanceField,
           unit: "m",
           duration: false,
         },

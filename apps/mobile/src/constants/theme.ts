@@ -112,6 +112,7 @@ export const FontSizes = {
   md: 16,
   lg: 24,
   xl: 32,
+  display: 40,
   xxl: 48,
 } as const;
 

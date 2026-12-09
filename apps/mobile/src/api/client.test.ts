@@ -1,8 +1,10 @@
 import { afterEach, expect, mock, test } from "bun:test";
 
+import { createReactNativeMock } from "@/test/react-native-mock";
+
 // The client reads Platform.OS at module scope, so the mocks must be
 // registered before the module is imported (hence the dynamic import below).
-mock.module("react-native", () => ({ Platform: { OS: "web" } }));
+mock.module("react-native", () => createReactNativeMock("web"));
 mock.module("expo-secure-store", () => ({
   getItemAsync: async () => null,
   setItemAsync: async () => undefined,

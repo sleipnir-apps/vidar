@@ -1,0 +1,171 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`NumericStepper matches the input snapshot 1`] = `
+{
+  "$$typeof": Symbol(react.test.json),
+  "children": [
+    {
+      "$$typeof": Symbol(react.test.json),
+      "children": [
+        "Poids (kg)",
+      ],
+      "props": {
+        "adjustsFontSizeToFit": true,
+        "minimumFontScale": 0.75,
+        "numberOfLines": 1,
+        "style": [
+          {
+            "fontSize": 12,
+            "fontWeight": 600,
+            "textAlign": "center",
+          },
+          {
+            "color": "#5F5F67",
+          },
+        ],
+      },
+      "type": "Text",
+    },
+    {
+      "$$typeof": Symbol(react.test.json),
+      "children": [
+        {
+          "$$typeof": Symbol(react.test.json),
+          "children": [
+            {
+              "$$typeof": Symbol(react.test.json),
+              "children": [
+                "−",
+              ],
+              "props": {
+                "style": [
+                  {
+                    "fontSize": 24,
+                    "fontWeight": 700,
+                    "includeFontPadding": false,
+                    "lineHeight": 28,
+                  },
+                  {
+                    "color": "#000000",
+                  },
+                ],
+              },
+              "type": "Text",
+            },
+          ],
+          "props": {
+            "accessibilityLabel": "Diminuer Poids (kg)",
+            "accessibilityRole": "button",
+            "onPress": [Function],
+            "style": [Function],
+          },
+          "type": "Pressable",
+        },
+        {
+          "$$typeof": Symbol(react.test.json),
+          "children": [
+            {
+              "$$typeof": Symbol(react.test.json),
+              "children": [
+                "42,5",
+              ],
+              "props": {
+                "adjustsFontSizeToFit": true,
+                "minimumFontScale": 0.55,
+                "numberOfLines": 1,
+                "style": [
+                  {
+                    "fontSize": 40,
+                    "fontVariant": [
+                      "tabular-nums",
+                    ],
+                    "fontWeight": 700,
+                    "includeFontPadding": false,
+                    "lineHeight": 46,
+                    "textAlign": "center",
+                  },
+                  {
+                    "color": "#000000",
+                  },
+                ],
+              },
+              "type": "Text",
+            },
+          ],
+          "props": {
+            "accessibilityLabel": "Poids (kg) : 42,5",
+            "accessibilityRole": "button",
+            "onPress": [Function: startEditing],
+            "style": {
+              "alignItems": "center",
+              "flex": 1,
+              "justifyContent": "center",
+              "minHeight": 48,
+              "minWidth": 0,
+            },
+          },
+          "type": "Pressable",
+        },
+        {
+          "$$typeof": Symbol(react.test.json),
+          "children": [
+            {
+              "$$typeof": Symbol(react.test.json),
+              "children": [
+                "+",
+              ],
+              "props": {
+                "style": [
+                  {
+                    "fontSize": 24,
+                    "fontWeight": 700,
+                    "includeFontPadding": false,
+                    "lineHeight": 28,
+                  },
+                  {
+                    "color": "#000000",
+                  },
+                ],
+              },
+              "type": "Text",
+            },
+          ],
+          "props": {
+            "accessibilityLabel": "Augmenter Poids (kg)",
+            "accessibilityRole": "button",
+            "onPress": [Function],
+            "style": [Function],
+          },
+          "type": "Pressable",
+        },
+      ],
+      "props": {
+        "style": {
+          "alignItems": "center",
+          "flexDirection": "row",
+          "gap": 2,
+        },
+      },
+      "type": "View",
+    },
+  ],
+  "props": {
+    "style": [
+      {
+        "borderRadius": 12,
+        "borderWidth": 1,
+        "flex": 1,
+        "gap": 2,
+        "minWidth": 0,
+        "paddingHorizontal": 4,
+        "paddingVertical": 4,
+      },
+      {
+        "backgroundColor": "#F2F2F4",
+        "borderColor": "#D8D8DE",
+      },
+    ],
+  },
+  "type": "View",
+}
+`;

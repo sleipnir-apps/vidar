@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import type { PerformedSegment, PerformedSet, TrackingType } from "@template/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -59,91 +60,95 @@ export function RatingZone({
 
   return (
     <View style={styles.container}>
-      <Text style={[styles.title, { color: theme.text }]}>{labels.session.ratingTitle}</Text>
-
-      <SegmentEditor
-        segments={segments}
-        trackingType={trackingType}
-        variantLabels={variantLabels}
-        onChange={update}
-        onRemove={remove}
-        onOpenVariant={onOpenVariant}
-      />
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={labels.session.addSegment}
-        onPress={add}
-        style={({ pressed }) => [
-          styles.addSegment,
-          { borderColor: theme.border },
-          pressed && { opacity: 0.6 },
-        ]}
+      <ScrollView
+        style={styles.body}
+        contentContainerStyle={styles.bodyContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <Text style={[styles.addSegmentLabel, { color: theme.text }]}>
-          {labels.session.addSegment}
-        </Text>
-      </Pressable>
+        <SegmentEditor
+          segments={segments}
+          trackingType={trackingType}
+          variantLabels={variantLabels}
+          onChange={update}
+          onRemove={remove}
+          onOpenVariant={onOpenVariant}
+        />
 
-      <View style={styles.field}>
-        <Text style={[styles.label, { color: theme.textSecondary }]}>
-          {labels.session.ratingFeeling}
-        </Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View style={styles.pills}>
-            {labels.session.feelings.map((label, index) => (
-              <Pill
-                key={label}
-                label={label}
-                selected={feeling === index + 1}
-                onPress={() => setFeeling(feeling === index + 1 ? null : index + 1)}
-              />
-            ))}
-          </View>
-        </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={labels.session.addSegment}
+          onPress={add}
+          style={({ pressed }) => [styles.addSegment, pressed && { opacity: 0.6 }]}
+        >
+          <Ionicons name="add" size={18} color={theme.textSecondary} />
+          <Text style={[styles.addSegmentLabel, { color: theme.textSecondary }]}>
+            {labels.session.addSegment}
+          </Text>
+        </Pressable>
+
+        <View style={styles.field}>
+          <Text style={[styles.label, { color: theme.textSecondary }]}>
+            {labels.session.ratingFeeling}
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={styles.pills}>
+              {labels.session.feelings.map((label, index) => (
+                <Pill
+                  key={label}
+                  label={label}
+                  selected={feeling === index + 1}
+                  onPress={() => setFeeling(feeling === index + 1 ? null : index + 1)}
+                />
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+
+        <View style={styles.field}>
+          <Text style={[styles.label, { color: theme.textSecondary }]}>
+            {labels.session.ratingRpe}
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={styles.pills}>
+              {Array.from({ length: 10 }, (_value, index) => index + 1).map((value) => (
+                <Pill
+                  key={value}
+                  label={String(value)}
+                  selected={rpe === value}
+                  onPress={() => setRpe(rpe === value ? null : value)}
+                />
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+
+        <LabeledInput
+          label={labels.session.ratingNote}
+          optional={labels.common.optional}
+          value={noteValue}
+          onChangeText={setNoteValue}
+          placeholder={labels.session.ratingNote}
+          multiline
+        />
+
+        {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
+      </ScrollView>
+
+      <View style={styles.footer}>
+        <Button
+          label={labels.session.ratingOk}
+          loading={saving}
+          onPress={() =>
+            onOk({
+              segments,
+              feeling,
+              rpe,
+              note: noteValue.trim() ? noteValue.trim() : null,
+            })
+          }
+        />
       </View>
-
-      <View style={styles.field}>
-        <Text style={[styles.label, { color: theme.textSecondary }]}>
-          {labels.session.ratingRpe}
-        </Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View style={styles.pills}>
-            {Array.from({ length: 10 }, (_value, index) => index + 1).map((value) => (
-              <Pill
-                key={value}
-                label={String(value)}
-                selected={rpe === value}
-                onPress={() => setRpe(rpe === value ? null : value)}
-              />
-            ))}
-          </View>
-        </ScrollView>
-      </View>
-
-      <LabeledInput
-        label={labels.session.ratingNote}
-        optional={labels.common.optional}
-        value={noteValue}
-        onChangeText={setNoteValue}
-        placeholder={labels.session.ratingNote}
-        multiline
-      />
-
-      {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
-
-      <Button
-        label={labels.session.ratingOk}
-        loading={saving}
-        onPress={() =>
-          onOk({
-            segments,
-            feeling,
-            rpe,
-            note: noteValue.trim() ? noteValue.trim() : null,
-          })
-        }
-      />
     </View>
   );
 }
@@ -152,21 +157,26 @@ const styles = StyleSheet.create({
   container: {
     gap: Spacing.two,
   },
-  title: {
-    fontSize: FontSizes.md,
-    fontWeight: 700,
+  body: {
+    flexShrink: 1,
+  },
+  bodyContent: {
+    gap: Spacing.two,
+    paddingBottom: Spacing.one,
   },
   addSegment: {
     minHeight: MinTouchTarget,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderStyle: "dashed",
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: Spacing.one,
   },
   addSegmentLabel: {
     fontSize: FontSizes.sm,
     fontWeight: 600,
+  },
+  footer: {
+    paddingTop: Spacing.one,
   },
   field: {
     gap: Spacing.one,

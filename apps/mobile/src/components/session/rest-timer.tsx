@@ -68,39 +68,27 @@ export function RestTimer({ endsAt, durationSec, onSkip }: RestTimerProps) {
   if (remaining <= 0) return null;
 
   return (
-    <View
-      style={[styles.container, { backgroundColor: theme.surface }]}
-      accessibilityLiveRegion="polite"
-    >
+    <View style={styles.container} accessibilityLiveRegion="polite">
       <View style={styles.row}>
-        <View style={styles.timeBlock}>
-          <Text
-            accessibilityLabel={remainingLabel(remaining)}
-            style={[styles.time, { color: theme.text }]}
-          >
-            {formatClock(Math.ceil(remaining / 1000))}
-          </Text>
-          <Text style={[styles.caption, { color: theme.textSecondary }]}>
-            {labels.session.restRemaining(formatClock(Math.ceil(remaining / 1000)))}
-          </Text>
+        <Text
+          accessibilityLabel={remainingLabel(remaining)}
+          style={[styles.time, { color: theme.text }]}
+        >
+          {formatClock(Math.ceil(remaining / 1000))}
+        </Text>
+        <View style={[styles.track, { backgroundColor: theme.surfacePressed }]}>
+          <View
+            style={[styles.fill, { backgroundColor: theme.inverted, width: `${progress * 100}%` }]}
+          />
         </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={labels.session.restSkip}
           onPress={onSkip}
-          style={({ pressed }) => [
-            styles.skip,
-            { borderColor: theme.border },
-            pressed && { opacity: 0.6 },
-          ]}
+          style={({ pressed }) => [styles.skip, pressed && { opacity: 0.6 }]}
         >
           <Text style={[styles.skipLabel, { color: theme.text }]}>{labels.session.restSkip}</Text>
         </Pressable>
-      </View>
-      <View style={[styles.track, { backgroundColor: theme.backgroundSelected }]}>
-        <View
-          style={[styles.fill, { backgroundColor: theme.inverted, width: `${progress * 100}%` }]}
-        />
       </View>
     </View>
   );
@@ -108,42 +96,34 @@ export function RestTimer({ endsAt, durationSec, onSkip }: RestTimerProps) {
 
 const styles = StyleSheet.create({
   container: {
-    borderRadius: Radius.md,
-    padding: Spacing.two,
-    gap: Spacing.two,
+    paddingVertical: Spacing.one,
   },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.two,
-  },
-  timeBlock: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: Spacing.two,
+    gap: Spacing.three,
   },
   time: {
-    fontSize: FontSizes.xxl,
+    minWidth: 64,
+    fontSize: FontSizes.lg,
     fontWeight: 700,
     fontVariant: ["tabular-nums"],
-  },
-  caption: {
-    fontSize: FontSizes.xs,
+    includeFontPadding: false,
   },
   skip: {
     minHeight: MinTouchTarget,
-    minWidth: 88,
-    borderRadius: Radius.md,
-    borderWidth: 1,
+    minWidth: MinTouchTarget,
+    borderRadius: Radius.sm,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: Spacing.two,
   },
   skipLabel: {
     fontSize: FontSizes.sm,
     fontWeight: 700,
   },
   track: {
+    flex: 1,
     height: 3,
     borderRadius: 2,
     overflow: "hidden",

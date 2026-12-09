@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FontSizes, MinTouchTarget, Spacing } from "@/constants/theme";
 import { isStepDone } from "@/domain/session-plan";
+import { TemplateUpdateSwitch } from "./template-update-switch";
 import {
   useAddExerciseToSession,
   useAddStep,
@@ -61,7 +62,11 @@ export function SessionOptionsSheet({
   onAbandon,
 }: SessionOptionsSheetProps) {
   const theme = useTheme();
-  const [permanent, setPermanent] = useState(false);
+  const [addPermanent, setAddPermanent] = useState(false);
+  const [setPermanent, setSetPermanent] = useState(false);
+  const [removePermanent, setRemovePermanent] = useState(false);
+  const [orderPermanent, setOrderPermanent] = useState(false);
+  const [variantPermanent, setVariantPermanent] = useState(false);
   const [placement, setPlacement] = useState<Placement>("end");
   const [pickerOpen, setPickerOpen] = useState(false);
   const addStep = useAddStep();
@@ -93,7 +98,7 @@ export function SessionOptionsSheet({
         sessionId: session.id,
         fromBlockIndex: index,
         toBlockIndex: index + direction,
-        permanent,
+        permanent: orderPermanent,
       },
       { onError: alertError }
     );
@@ -112,7 +117,7 @@ export function SessionOptionsSheet({
               name: exercise.name,
               trackingType: exercise.trackingType,
             },
-            permanent,
+            permanent: addPermanent,
             afterBlockIndex: placement === "after" ? (step?.blockIndex ?? null) : null,
           });
         }
@@ -139,7 +144,7 @@ export function SessionOptionsSheet({
                 sessionId: session.id,
                 blockId: block.id,
                 itemId: item.id,
-                permanent,
+                permanent: removePermanent,
               },
               { onError: alertError }
             ),
@@ -154,7 +159,7 @@ export function SessionOptionsSheet({
       return;
     }
     removeStep.mutate(
-      { sessionId: session.id, stepIndex, permanent },
+      { sessionId: session.id, stepIndex, permanent: setPermanent },
       {
         onError: (error) =>
           showAlert(
@@ -166,19 +171,6 @@ export function SessionOptionsSheet({
     );
   }
 
-  const permanentRow = templateExists ? (
-    <View style={styles.switchRow}>
-      <Text style={[styles.switchLabel, { color: theme.text }]}>
-        {labels.session.permanentRemove}
-      </Text>
-      <Switch value={permanent} onValueChange={setPermanent} />
-    </View>
-  ) : (
-    <Text style={[styles.muted, { color: theme.textSecondary }]}>
-      {labels.session.permanentUnavailable}
-    </Text>
-  );
-
   return (
     <>
       <BottomSheet visible={visible} onClose={onClose} title={labels.session.optionsTitle}>
@@ -189,6 +181,12 @@ export function SessionOptionsSheet({
           <Text style={[styles.muted, { color: theme.textSecondary }]}>
             {labels.session.optionsExerciseHint}
           </Text>
+          <TemplateUpdateSwitch
+            templateExists={templateExists}
+            value={orderPermanent}
+            explanation={labels.session.templateUpdateOrder}
+            onValueChange={setOrderPermanent}
+          />
           {session.snapshot.blocks.map((currentBlock, index) => {
             const name =
               exercises.get(currentBlock.items[0]?.exerciseId ?? "")?.name ??
@@ -247,7 +245,12 @@ export function SessionOptionsSheet({
             onPress={() => setPickerOpen(true)}
             disabled={busy || (placement === "after" && !step)}
           />
-          {permanentRow}
+          <TemplateUpdateSwitch
+            templateExists={templateExists}
+            value={addPermanent}
+            explanation={labels.session.templateUpdateAdd}
+            onValueChange={setAddPermanent}
+          />
         </View>
 
         {step ? (
@@ -255,13 +258,19 @@ export function SessionOptionsSheet({
             <Text style={[styles.sectionTitle, { color: theme.text }]}>
               {labels.session.setLabel} {step.setIndex + 1}
             </Text>
+            <TemplateUpdateSwitch
+              templateExists={templateExists}
+              value={setPermanent}
+              explanation={labels.session.templateUpdateSets}
+              onValueChange={setSetPermanent}
+            />
             <View style={styles.actions}>
               <Button
                 label={labels.session.addSetAction}
                 variant="secondary"
                 onPress={() =>
                   addStep.mutate(
-                    { sessionId: session.id, stepIndex, permanent },
+                    { sessionId: session.id, stepIndex, permanent: setPermanent },
                     { onError: alertError }
                   )
                 }
@@ -292,11 +301,16 @@ export function SessionOptionsSheet({
               variant="secondary"
               onPress={() => onOpenFallbackVariant(false)}
             />
+            <TemplateUpdateSwitch
+              templateExists={templateExists}
+              value={variantPermanent}
+              explanation={labels.session.templateUpdateVariant}
+              onValueChange={setVariantPermanent}
+            />
             <Button
-              label={labels.session.variantTemplateFallback}
+              label={labels.session.variantFallbackAction}
               variant="secondary"
-              onPress={() => onOpenFallbackVariant(true)}
-              disabled={!templateExists}
+              onPress={() => onOpenFallbackVariant(variantPermanent)}
             />
           </View>
         ) : null}
@@ -316,12 +330,20 @@ export function SessionOptionsSheet({
         </View>
 
         {step ? (
-          <Button
-            label={labels.session.removeExerciseAction}
-            variant="secondary"
-            onPress={removeCurrentExercise}
-            disabled={busy}
-          />
+          <View style={styles.section}>
+            <TemplateUpdateSwitch
+              templateExists={templateExists}
+              value={removePermanent}
+              explanation={labels.session.templateUpdateRemove}
+              onValueChange={setRemovePermanent}
+            />
+            <Button
+              label={labels.session.removeExerciseAction}
+              variant="secondary"
+              onPress={removeCurrentExercise}
+              disabled={busy}
+            />
+          </View>
         ) : null}
 
         <View style={styles.section}>

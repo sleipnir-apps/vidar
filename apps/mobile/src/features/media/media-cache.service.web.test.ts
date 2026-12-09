@@ -1,6 +1,8 @@
 import { afterEach, expect, mock, test } from "bun:test";
 
-mock.module("react-native", () => ({ Platform: { OS: "web" } }));
+import { createReactNativeMock } from "@/test/react-native-mock";
+
+mock.module("react-native", () => createReactNativeMock("web"));
 mock.module("expo-secure-store", () => ({
   getItemAsync: async () => null,
   setItemAsync: async () => undefined,

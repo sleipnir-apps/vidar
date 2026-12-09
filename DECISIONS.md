@@ -1042,3 +1042,26 @@ comportement identique sur Android, iOS et web, sans dépendre du geste ni de la
 virtualisation. Le déplacement reste borné aux blocs dont aucune série n'est validée.
 **Alternative** : ajouter `react-native-draggable-flatlist` (dépendance et gestes
 supplémentaires pour un gain marginal dans une feuille modale).
+
+## D-085 — Valeurs de série visibles sur Android et fiche exercice en superposition
+
+**Date** : 2026-12-09
+**Décision** : le champ numérique d'une série donne un basis explicite à sa carte et
+à sa zone de valeur (`flex: 1, minWidth: 0`), affiche la valeur en 40 sp
+(`FontSizes.display`), sans padding de police, avec une hauteur de ligne fixe et
+`adjustsFontSizeToFit`/`minimumFontScale`. Deux champs sont posés dans une rangée
+`flexDirection: "row"` de largeurs égales. Le poids fait partie de `weight_reps` **et**
+de `bodyweight_reps` : pour le poids du corps, c'est une charge optionnelle signée,
+vide affichée « — ». La fiche exercice s'ouvre dans un `Modal` plein écran au-dessus de
+l'arbre live, jamais par navigation de route. Les pastilles de série sont numérotées
+globalement par exercice sur tout le plan.
+**Pourquoi** : sur Android, Yoga résolvait le basis d'un enfant `flex: 1` dans une
+rangée dimensionnée par son contenu à zéro, ce qui réduisait la valeur à une largeur
+nulle ; le web, qui dimensionne selon le contenu, masquait le défaut. Le mapping par
+`trackingType` omettait le poids pour `bodyweight_reps`. Une route empilée démonterait
+l'écran live et pourrait perdre le brouillon de notation ou le minuteur ; le `Modal`
+garde l'état monté et fonctionne avec le GIF déjà en cache. La numérotation globale
+évite `1 2 3 1 2 3` lorsqu'un exercice apparaît dans plusieurs blocs.
+**Alternative** : retirer le poids des exercices au poids du corps (faux : une charge
+signée reste utile), pousser une route pour la fiche (perte d'état et re-téléchargement
+du GIF).

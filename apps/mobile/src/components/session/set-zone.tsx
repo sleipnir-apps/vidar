@@ -1,5 +1,6 @@
+import { Ionicons } from "@expo/vector-icons";
 import type { PerformedSegment, TrackingType } from "@template/contracts";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "@/components/ui/button";
 import { FontSizes, MinTouchTarget, Spacing } from "@/constants/theme";
@@ -54,54 +55,61 @@ export function SetZone({
 
   return (
     <View style={styles.container}>
-      <View style={styles.lastTime}>
-        <Text style={[styles.lastTimeLabel, { color: theme.textSecondary }]}>
-          {lastTime ? labels.session.lastTimeTitle : labels.session.firstTime}
+      <ScrollView
+        style={styles.body}
+        contentContainerStyle={styles.bodyContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={[styles.lastTimeValue, { color: theme.textSecondary }]} numberOfLines={2}>
+          {lastTime
+            ? `${labels.session.lastTimeTitle} · ${segmentsSummary(
+                lastTime.segments,
+                trackingType
+              )}${
+                lastTime.segments[0]?.variantId
+                  ? ` · ${variantLabels.get(lastTime.segments[0].variantId) ?? ""}`
+                  : ""
+              }${
+                lastTime.feeling !== null
+                  ? ` · ${labels.history.feeling} ${lastTime.feeling}/5`
+                  : ""
+              }${lastTime.rpe !== null ? ` · ${labels.history.rpe} ${lastTime.rpe}` : ""}`
+            : labels.session.firstTime}
         </Text>
-        {lastTime ? (
-          <Text style={[styles.lastTimeValue, { color: theme.textSecondary }]} numberOfLines={2}>
-            {segmentsSummary(lastTime.segments, trackingType)}
-            {lastTime.segments[0]?.variantId
-              ? ` · ${variantLabels.get(lastTime.segments[0].variantId) ?? ""}`
-              : ""}
-            {lastTime.feeling !== null ? ` · ${labels.history.feeling} ${lastTime.feeling}/5` : ""}
-            {lastTime.rpe !== null ? ` · ${labels.history.rpe} ${lastTime.rpe}` : ""}
-          </Text>
-        ) : null}
         {!exerciseAvailable ? (
           <Text style={[styles.lastTimeValue, { color: theme.textSecondary }]}>
             {labels.session.unavailableExercise}
           </Text>
         ) : null}
+
+        <SegmentEditor
+          segments={segments}
+          trackingType={trackingType}
+          variantLabels={variantLabels}
+          onChange={update}
+          onRemove={remove}
+          onOpenVariant={onOpenVariant}
+        />
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={labels.session.addSegment}
+          onPress={add}
+          style={({ pressed }) => [styles.addSegment, pressed && { opacity: 0.6 }]}
+        >
+          <Ionicons name="add" size={18} color={theme.textSecondary} />
+          <Text style={[styles.addSegmentLabel, { color: theme.textSecondary }]}>
+            {labels.session.addSegment}
+          </Text>
+        </Pressable>
+
+        {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
+      </ScrollView>
+
+      <View style={styles.footer}>
+        <Button label={labels.session.validateAction} onPress={onValidate} loading={saving} />
       </View>
-
-      <SegmentEditor
-        segments={segments}
-        trackingType={trackingType}
-        variantLabels={variantLabels}
-        onChange={update}
-        onRemove={remove}
-        onOpenVariant={onOpenVariant}
-      />
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={labels.session.addSegment}
-        onPress={add}
-        style={({ pressed }) => [
-          styles.addSegment,
-          { borderColor: theme.border },
-          pressed && { opacity: 0.6 },
-        ]}
-      >
-        <Text style={[styles.addSegmentLabel, { color: theme.text }]}>
-          {labels.session.addSegment}
-        </Text>
-      </Pressable>
-
-      {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
-
-      <Button label={labels.session.validateAction} onPress={onValidate} loading={saving} />
     </View>
   );
 }
@@ -110,30 +118,31 @@ const styles = StyleSheet.create({
   container: {
     gap: Spacing.two,
   },
-  lastTime: {
-    gap: 2,
+  body: {
+    flexShrink: 1,
   },
-  lastTimeLabel: {
-    fontSize: FontSizes.xs,
-    fontWeight: 700,
-    textTransform: "uppercase",
+  bodyContent: {
+    gap: Spacing.two,
+    paddingBottom: Spacing.one,
   },
   lastTimeValue: {
     fontSize: FontSizes.sm,
-    lineHeight: 18,
+    lineHeight: 20,
     fontVariant: ["tabular-nums"],
   },
   addSegment: {
     minHeight: MinTouchTarget,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderStyle: "dashed",
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: Spacing.one,
   },
   addSegmentLabel: {
     fontSize: FontSizes.sm,
     fontWeight: 600,
+  },
+  footer: {
+    paddingTop: Spacing.one,
   },
   error: {
     fontSize: FontSizes.xs,

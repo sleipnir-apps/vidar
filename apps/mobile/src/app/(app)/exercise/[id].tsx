@@ -27,16 +27,9 @@ import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
 import { showAlert } from "@/lib/alert";
 import { goBack } from "@/lib/navigation";
-import type { TrackingType } from "@template/contracts";
-import type { ExerciseRecords, BestSet } from "@/domain/session-records";
 import { bestWorkSet } from "@/domain/session-records";
-import {
-  formatDay,
-  formatDayLabel,
-  formatDistance,
-  formatRest,
-  formatWeight,
-} from "@/domain/format";
+import { ExerciseRecordsCard, bestSetLabel } from "@/components/exercise/exercise-records-card";
+import { formatDay, formatDayLabel } from "@/domain/format";
 import { useExerciseHistory, useExerciseRecords } from "@/features/sessions/use-live-session";
 
 export default function ExerciseDetailScreen() {
@@ -241,7 +234,7 @@ export default function ExerciseDetailScreen() {
             {labels.history.exerciseHistoryTitle}
           </Text>
           {exerciseRecords.records ? (
-            <RecordsCard
+            <ExerciseRecordsCard
               records={exerciseRecords.records}
               trackingType={exercise.trackingType}
               variantLabels={variantLabels}
@@ -273,7 +266,7 @@ export default function ExerciseDetailScreen() {
                     <Text style={[styles.mutedLeft, { color: theme.textSecondary }]}>
                       {labels.history.exerciseHistoryMeta(
                         group.sets.length,
-                        bestLabel(best, exercise.trackingType)
+                        bestSetLabel(best, exercise.trackingType)
                       )}
                     </Text>
                   </View>
@@ -347,104 +340,6 @@ export default function ExerciseDetailScreen() {
         />
       </BottomSheet>
     </SafeAreaView>
-  );
-}
-
-function bestLabel(best: BestSet | null, trackingType: TrackingType): string {
-  if (!best) return labels.history.noBestSet;
-  switch (trackingType) {
-    case "weight_reps":
-      return `${formatWeight(best.weightKg)} × ${best.reps ?? "—"}`;
-    case "bodyweight_reps":
-    case "reps":
-      return `${best.reps ?? 0} reps`;
-    case "duration":
-      return formatRest(best.durationSec ?? 0);
-    case "distance":
-      return formatDistance(best.distanceM);
-  }
-}
-
-function RecordsCard({
-  records,
-  trackingType,
-  variantLabels,
-}: {
-  records: ExerciseRecords;
-  trackingType: TrackingType;
-  variantLabels: Map<string, string>;
-}) {
-  const theme = useTheme();
-  const variants = Object.entries(records.byVariant);
-  return (
-    <Card style={styles.records}>
-      <Text style={[styles.recordsTitle, { color: theme.text }]}>
-        {labels.history.recordsTitle}
-      </Text>
-      <RecordLines records={records} trackingType={trackingType} />
-      <Text style={[styles.recordsHint, { color: theme.textSecondary }]}>
-        {labels.history.recordsByVariant}
-      </Text>
-      {variants.map(([variantId, variantRecords]) => (
-        <View key={variantId} style={[styles.variantRecords, { borderColor: theme.border }]}>
-          <Text style={[styles.variantName, { color: theme.textSecondary }]}>
-            {variantLabels.get(variantId) ?? variantId}
-          </Text>
-          <RecordLines records={variantRecords} trackingType={trackingType} />
-        </View>
-      ))}
-    </Card>
-  );
-}
-
-function RecordLines({
-  records,
-  trackingType,
-}: {
-  records: ExerciseRecords;
-  trackingType: TrackingType;
-}) {
-  const theme = useTheme();
-  const lines: string[] = [];
-  if (records.maxWeightKg) {
-    lines.push(labels.history.recordWeight(formatWeight(records.maxWeightKg.value)));
-  }
-  if (records.bestOneRm) {
-    lines.push(labels.history.recordOneRm(formatWeight(records.bestOneRm.value)));
-  }
-  if (records.maxReps) {
-    lines.push(labels.history.recordReps(records.maxReps.value));
-  }
-  if (records.maxSessionVolume) {
-    lines.push(
-      labels.history.recordVolume(
-        labels.history.volumeKg(
-          records.maxSessionVolume.value.toLocaleString("fr-FR", {
-            maximumFractionDigits: 1,
-          })
-        )
-      )
-    );
-  }
-  if (records.maxDurationSec) {
-    lines.push(labels.history.recordDuration(formatRest(records.maxDurationSec.value)));
-  }
-  if (records.maxDistanceM) {
-    lines.push(labels.history.recordDistance(formatDistance(records.maxDistanceM.value)));
-  }
-  if (trackingType === "weight_reps") {
-    for (const entry of records.maxRepsAtWeight.slice(0, 3)) {
-      lines.push(labels.history.repsAtWeight(entry.value, formatWeight(entry.weightKg)));
-    }
-  }
-  return (
-    <View style={styles.recordLines}>
-      {lines.map((line) => (
-        <Text key={line} style={[styles.recordLine, { color: theme.text }]}>
-          {line}
-        </Text>
-      ))}
-    </View>
   );
 }
 

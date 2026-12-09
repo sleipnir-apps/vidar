@@ -1,7 +1,8 @@
 import type { PerformedSegment, SetTarget, TemplateItem } from "@template/contracts";
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -49,6 +50,7 @@ import {
   configureRestNotifications,
   scheduleRestNotification,
 } from "@/features/sessions/rest-notifications";
+import { useMediaUri } from "@/features/media/use-media-uri";
 import { useExerciseMap } from "@/features/training/use-exercise-map";
 import { useTemplates } from "@/features/training/use-templates";
 import { useTheme } from "@/hooks/use-theme";
@@ -57,6 +59,8 @@ import { showAlert } from "@/lib/alert";
 import { goBack } from "@/lib/navigation";
 import { useSession } from "@/store/session.store";
 
+import { ExerciseInfoModal } from "./exercise-info-modal";
+import { setPills } from "./session-pills";
 import { RatingZone } from "./rating-zone";
 import { RestTimer } from "./rest-timer";
 import { SessionOptionsSheet } from "./session-options-sheet";
@@ -150,6 +154,10 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
   const [setError, setSetError] = useState<string | null>(null);
   const [ratingError, setRatingError] = useState<string | null>(null);
   const [notificationStatus, setNotificationStatus] = useState<NotificationStatus>("unknown");
+  const [infoExerciseId, setInfoExerciseId] = useState<string | null>(null);
+  const pillsRef = useRef<ScrollView>(null);
+  const [pillViewport, setPillViewport] = useState(0);
+  const [pillLayouts, setPillLayouts] = useState<Record<string, { x: number; width: number }>>({});
 
   const doneCount = plan.filter((currentStep) => isStepDone(state, currentStep)).length;
   const complete = isSessionComplete(state, plan);
@@ -171,6 +179,18 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
       ? (session.performed.find((value) => value.exerciseId === step.exerciseId)?.note ?? null)
       : null;
   const lastTime = step && pastSets.sets.length > 0 ? lastTimeForStep(step, pastSets.sets) : null;
+  const preview = useMediaUri(step?.exerciseId, exercise?.gifUrl, "gif");
+  const pills = useMemo(() => setPills(plan, state, step), [plan, state, step]);
+
+  useEffect(() => {
+    if (!step || !pillViewport) return;
+    const layout = pillLayouts[step.id];
+    if (!layout) return;
+    pillsRef.current?.scrollTo({
+      x: Math.max(0, layout.x - pillViewport / 2 + layout.width / 2),
+      animated: true,
+    });
+  }, [step, pillLayouts, pillViewport]);
 
   useEffect(() => {
     if (keepAwake.enabled) {
@@ -426,11 +446,6 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
   }
 
   const exerciseName = exercise?.name ?? labels.session.unavailableExercise;
-  const blockExerciseNames = block
-    ? block.items.map(
-        (value) => exercises.get(value.exerciseId)?.name ?? labels.session.unavailableExercise
-      )
-    : [];
   const roundLabel =
     block && block.kind !== "single" ? labels.session.round(step.round, block.rounds) : null;
 
@@ -443,35 +458,40 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
             accessibilityLabel={labels.common.back}
             onPress={() => goBack("/")}
           />
-          <View style={styles.headerText}>
-            <Text style={[styles.exerciseName, { color: theme.text }]} numberOfLines={2}>
-              {exerciseName}
-            </Text>
-            {block && block.kind !== "single" ? (
-              <Text style={[styles.blockList, { color: theme.textSecondary }]} numberOfLines={2}>
-                {blockExerciseNames.join(" · ")}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={labels.session.openExerciseInfo(exerciseName)}
+            onPress={() => setInfoExerciseId(step.exerciseId)}
+            style={({ pressed }) => [styles.headerText, pressed && { opacity: 0.65 }]}
+          >
+            <View style={styles.nameRow}>
+              <Text
+                style={[styles.exerciseName, { color: theme.text }]}
+                numberOfLines={2}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+              >
+                {exerciseName}
               </Text>
-            ) : null}
-            <View style={styles.metaRow}>
-              <Text style={[styles.meta, { color: theme.textSecondary }]}>
-                {labels.session.exercisePosition(
-                  step.blockIndex + 1,
-                  session.snapshot.blocks.length
-                )}
-              </Text>
-              <Text style={[styles.meta, { color: theme.textSecondary }]}>
-                {step.set.kind === "warmup"
-                  ? labels.session.warmup
-                  : labels.session.setPosition(
-                      step.setIndex + 1,
-                      item?.sets.length ?? step.setIndex + 1
-                    )}
-              </Text>
-              {roundLabel ? (
-                <Text style={[styles.meta, { color: theme.textSecondary }]}>{roundLabel}</Text>
-              ) : null}
+              <Ionicons name="information-circle-outline" size={18} color={theme.textSecondary} />
             </View>
-          </View>
+            <Text
+              style={[styles.meta, { color: theme.textSecondary }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
+              {labels.session.exercisePosition(step.blockIndex + 1, session.snapshot.blocks.length)}{" "}
+              ·{" "}
+              {step.set.kind === "warmup"
+                ? labels.session.warmup
+                : labels.session.setPosition(
+                    step.setIndex + 1,
+                    item?.sets.length ?? step.setIndex + 1
+                  )}
+              {roundLabel ? ` · ${roundLabel}` : ""}
+            </Text>
+          </Pressable>
           <IconButton
             icon="ellipsis-horizontal"
             accessibilityLabel={labels.session.options}
@@ -479,100 +499,149 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
           />
         </View>
 
-        <View style={[styles.progressTrack, { backgroundColor: theme.surface }]}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                backgroundColor: theme.inverted,
-                width: `${plan.length === 0 ? 0 : (doneCount / plan.length) * 100}%`,
-              },
-            ]}
-          />
+        {block && block.kind !== "single" ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.blockNames}
+          >
+            {block.items.map((value) => {
+              const name =
+                exercises.get(value.exerciseId)?.name ?? labels.session.unavailableExercise;
+              return (
+                <Pressable
+                  key={value.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={labels.session.openExerciseInfo(name)}
+                  onPress={() => setInfoExerciseId(value.exerciseId)}
+                  hitSlop={8}
+                  style={({ pressed }) => [pressed && { opacity: 0.6 }]}
+                >
+                  <Text style={[styles.blockName, { color: theme.textSecondary }]}>{name}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
+        <View style={styles.progressRow}>
+          <View style={[styles.progressTrack, { backgroundColor: theme.surface }]}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  backgroundColor: theme.inverted,
+                  width: `${plan.length === 0 ? 0 : (doneCount / plan.length) * 100}%`,
+                },
+              ]}
+            />
+          </View>
+          <Text style={[styles.progressLabel, { color: theme.textSecondary }]}>
+            {labels.session.progressCompact(doneCount, plan.length)}
+          </Text>
         </View>
-        <Text style={[styles.progressLabel, { color: theme.textSecondary }]}>
-          {labels.session.progress(doneCount, plan.length)}
-        </Text>
       </View>
 
-      <View style={styles.navigation}>
-        <IconButton
-          icon="chevron-back"
-          accessibilityLabel={labels.session.previousAction}
-          onPress={() => navigate(stepIndex - 1)}
-          disabled={stepIndex === 0}
-        />
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.pills}
-        >
-          {plan.map((currentStep) => {
-            const selected = currentStep.index === stepIndex;
-            const done = isStepDone(state, currentStep);
-            return (
-              <Pressable
-                key={currentStep.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${labels.session.setPosition(
-                  currentStep.setIndex + 1,
-                  item?.sets.length ?? currentStep.setIndex + 1
-                )}${done ? ` · ${labels.session.exerciseDone}` : ""}`}
-                accessibilityState={{ selected }}
-                onPress={() => navigate(currentStep.index)}
-                style={[
-                  styles.pill,
-                  {
-                    backgroundColor: selected ? theme.inverted : theme.surface,
-                    borderColor: selected ? theme.inverted : theme.border,
+      <ScrollView
+        ref={pillsRef}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.pills}
+        onLayout={(event) => setPillViewport(event.nativeEvent.layout.width)}
+        style={styles.pillsScroll}
+      >
+        {pills.map((pill) => {
+          const { selected, done, warmup } = pill;
+          return (
+            <Pressable
+              key={pill.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${pill.number}${
+                warmup ? ` · ${labels.session.warmup}` : ""
+              }${done ? ` · ${labels.session.exerciseDone}` : ""}`}
+              accessibilityState={{ selected }}
+              hitSlop={4}
+              onPress={() => navigate(pill.stepIndex)}
+              onLayout={(event) =>
+                setPillLayouts((current) => ({
+                  ...current,
+                  [pill.id]: {
+                    x: event.nativeEvent.layout.x,
+                    width: event.nativeEvent.layout.width,
                   },
+                }))
+              }
+              style={[
+                styles.pill,
+                {
+                  backgroundColor: selected ? theme.inverted : theme.surface,
+                  borderColor: selected ? theme.inverted : theme.border,
+                },
+              ]}
+            >
+              {warmup ? (
+                <Ionicons
+                  name="flame-outline"
+                  size={12}
+                  color={selected ? theme.onInverted : theme.textSecondary}
+                />
+              ) : null}
+              <Text
+                style={[
+                  styles.pillLabel,
+                  { color: selected ? theme.onInverted : theme.textSecondary },
                 ]}
               >
-                {done ? (
-                  <Ionicons
-                    name="checkmark"
-                    size={14}
-                    color={selected ? theme.onInverted : theme.text}
-                  />
-                ) : null}
-                <Text
-                  style={[
-                    styles.pillLabel,
-                    { color: selected ? theme.onInverted : theme.textSecondary },
-                  ]}
-                >
-                  {currentStep.setIndex + 1}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-        <IconButton
-          icon="chevron-forward"
-          accessibilityLabel={labels.session.nextAction}
-          onPress={() => navigate(stepIndex + 1)}
-          disabled={stepIndex >= plan.length - 1}
-        />
-      </View>
+                {pill.number}
+              </Text>
+              {done ? (
+                <Ionicons
+                  name="checkmark"
+                  size={12}
+                  color={selected ? theme.onInverted : theme.textSecondary}
+                />
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={labels.session.openExerciseInfo(exerciseName)}
+        onPress={() => setInfoExerciseId(step.exerciseId)}
+        style={({ pressed }) => [styles.preview, pressed && { opacity: 0.8 }]}
+      >
+        {preview.uri ? (
+          <Image
+            source={{ uri: preview.uri }}
+            style={styles.previewImage}
+            contentFit="contain"
+            autoplay={infoExerciseId === null}
+          />
+        ) : (
+          <View style={styles.previewPlaceholder}>
+            <Ionicons name="image-outline" size={32} color={theme.textSecondary} />
+            <Text style={[styles.previewLabel, { color: theme.textSecondary }]}>
+              {labels.session.previewPlaceholder}
+            </Text>
+          </View>
+        )}
+      </Pressable>
 
       <KeyboardAvoidingView
-        style={styles.flex}
+        style={styles.bottom}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <ScrollView
-          style={styles.flex}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {restActive && session.restEndsAt ? (
-            <RestTimer
-              endsAt={session.restEndsAt}
-              durationSec={session.restDurationSec}
-              onSkip={handleSkipRest}
-            />
-          ) : null}
+        {restActive && session.restEndsAt ? (
+          <RestTimer
+            endsAt={session.restEndsAt}
+            durationSec={session.restDurationSec}
+            onSkip={handleSkipRest}
+          />
+        ) : null}
 
+        <View style={styles.zone}>
           {existingSet ? (
             <RatingZone
               key={`${step.id}:${existingSet.completedAt ?? ""}`}
@@ -607,7 +676,7 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
               loading={finishSession.isPending}
             />
           ) : null}
-        </ScrollView>
+        </View>
       </KeyboardAvoidingView>
 
       <SessionOptionsSheet
@@ -664,6 +733,10 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
         />
         <Button label={labels.common.cancel} variant="text" onPress={() => setFinishOpen(false)} />
       </BottomSheet>
+
+      {infoExerciseId ? (
+        <ExerciseInfoModal exerciseId={infoExerciseId} onClose={() => setInfoExerciseId(null)} />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -674,7 +747,6 @@ function emptyTarget(): SetTarget {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
-  flex: { flex: 1 },
   header: {
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.two,
@@ -682,58 +754,71 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    gap: Spacing.two,
+    alignItems: "center",
+    gap: Spacing.one,
   },
   headerText: {
     flex: 1,
     gap: 2,
   },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.one,
+  },
   exerciseName: {
+    flex: 1,
     fontSize: FontSizes.lg,
+    lineHeight: 28,
     fontWeight: 700,
   },
-  blockList: {
-    fontSize: FontSizes.xs,
-    lineHeight: 16,
-  },
-  metaRow: {
+  blockNames: {
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "center",
     gap: Spacing.two,
+    paddingRight: Spacing.three,
+  },
+  blockName: {
+    fontSize: FontSizes.xs,
+    fontWeight: 600,
   },
   meta: {
     fontSize: FontSizes.sm,
     fontVariant: ["tabular-nums"],
   },
+  progressRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.two,
+  },
   progressTrack: {
-    height: 4,
+    flex: 1,
+    height: 3,
     borderRadius: 2,
     overflow: "hidden",
   },
   progressFill: {
-    height: 4,
+    height: 3,
   },
   progressLabel: {
+    minWidth: 36,
+    textAlign: "right",
     fontSize: FontSizes.xs,
     fontVariant: ["tabular-nums"],
   },
-  navigation: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.one,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
+  pillsScroll: {
+    flexGrow: 0,
   },
   pills: {
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.one,
-    paddingHorizontal: Spacing.one,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.one,
   },
   pill: {
-    minWidth: 36,
-    height: 36,
+    minWidth: 40,
+    height: 40,
     borderRadius: Radius.xl,
     borderWidth: 1,
     flexDirection: "row",
@@ -747,12 +832,36 @@ const styles = StyleSheet.create({
     fontWeight: 700,
     fontVariant: ["tabular-nums"],
   },
-  content: {
-    flexGrow: 1,
-    justifyContent: "flex-end",
+  preview: {
+    flex: 1,
+    minHeight: 80,
+    marginHorizontal: Spacing.three,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  previewImage: {
+    width: "100%",
+    height: "100%",
+  },
+  previewPlaceholder: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Spacing.one,
+  },
+  previewLabel: {
+    fontSize: FontSizes.xs,
+  },
+  bottom: {
+    flexShrink: 1,
+    maxHeight: "64%",
     paddingHorizontal: Spacing.three,
-    paddingBottom: Spacing.four,
-    gap: Spacing.three,
+    paddingTop: Spacing.one,
+    paddingBottom: Spacing.two,
+    gap: Spacing.one,
+  },
+  zone: {
+    flexShrink: 1,
+    gap: Spacing.two,
   },
   empty: {
     flex: 1,

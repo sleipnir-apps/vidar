@@ -934,3 +934,18 @@ terminée ne peut plus être remplacée par une copie en cours. Tests ajoutés :
 transitions live, records/préremplissage/comparaison, actions persistées du repository,
 éditions permanentes, fin sans série, LWW spécifique aux séances. Décisions : D-075 à
 D-082.
+
+### Journal — 2026-12-09, correctif étape 5 (mode live)
+
+Cause des valeurs invisibles sur Android : base flex nulle dans une ligne dimensionnée
+par son contenu, la zone de texte du `TextInput` s'effondre (le web masquait le problème
+par son « shrink-to-fit »). Correctif : base/minWidth explicites, hauteur et padding des
+champs, 40 sp tabulaires, champs en cartes, poids + reps côte à côte. Le poids
+`bodyweight_reps` est de nouveau affiché (charge signée optionnelle, « — » si vide) ;
+`fieldsFor` couvre les 5 `trackingType`. Refonte visuelle de l'écran live (en-tête sur
+deux lignes, barre fine, pastilles numérotées globalement par exercice et centrées,
+GIF centré cliquable, chrono compact, zone de série ancrée en bas, notation alignée sur
+le même gabarit), libellé unique « Mettre à jour la séance modèle » avec explication par
+action, et fiche exercice plein écran depuis le nom/GIF sans quitter la séance. Tests de
+rendu ajoutés (RNTL + mock `react-native` partagé via préchargement Bun) et scénario
+Android exécuté sur émulateur, captures dans `docs/`. Décisions : D-085.

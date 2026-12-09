@@ -11,7 +11,8 @@ interface NumericStepperProps {
   value: number | null;
   step: number;
   integer?: boolean;
-  unit?: string;
+  /** Allows signed values, e.g. assisted bodyweight or negative assistance. */
+  allowNegative?: boolean;
   /** Formats the large value; defaults to a plain number. */
   formatValue?: (value: number | null) => string;
   /** Parses direct keyboard input; defaults to a plain number. */
@@ -20,15 +21,17 @@ interface NumericStepperProps {
 }
 
 /**
- * Large numeric value with − / + and direct keyboard input. Keeps its own
- * editing text so typing decimals or clock values is never interrupted.
+ * Large numeric value with − / + and direct keyboard input. The value area is
+ * given an explicit flex basis so Yoga on Android cannot collapse it to zero;
+ * keyboard edits stay local until commit so decimals and clock values are
+ * never interrupted.
  */
 export function NumericStepper({
   label,
   value,
   step,
   integer = false,
-  unit = "",
+  allowNegative = false,
   formatValue,
   parseValue,
   onChange,
@@ -41,11 +44,15 @@ export function NumericStepper({
     formatValue?.(value) ??
     (value === null ? "—" : integer ? String(Math.round(value)) : String(value));
 
+  function clamp(next: number): number {
+    return allowNegative ? next : Math.max(0, next);
+  }
+
   function adjust(direction: 1 | -1) {
     const base = value ?? 0;
     const next = base + direction * step;
     const rounded = integer ? Math.round(next) : Math.round(next * 100) / 100;
-    onChange(rounded < 0 ? 0 : rounded);
+    onChange(clamp(rounded));
   }
 
   function startEditing() {
@@ -55,13 +62,20 @@ export function NumericStepper({
 
   function commit() {
     const parsed = parseValue ? parseValue(text) : parseNumberInput(text);
-    onChange(parsed === null ? null : parsed < 0 ? 0 : parsed);
+    onChange(parsed === null ? null : clamp(parsed));
     setEditing(false);
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={[styles.label, { color: theme.textSecondary }]}>{label}</Text>
+    <View style={[styles.container, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
+        style={[styles.label, { color: theme.textSecondary }]}
+      >
+        {label}
+      </Text>
       <View style={styles.row}>
         <Pressable
           accessibilityRole="button"
@@ -69,8 +83,8 @@ export function NumericStepper({
           onPress={() => adjust(-1)}
           style={({ pressed }) => [
             styles.button,
-            { backgroundColor: theme.surface },
-            pressed && { opacity: 0.6 },
+            { backgroundColor: theme.background },
+            pressed && { opacity: 0.55 },
           ]}
         >
           <Text style={[styles.buttonLabel, { color: theme.text }]}>−</Text>
@@ -87,21 +101,23 @@ export function NumericStepper({
             keyboardType={integer ? "number-pad" : "decimal-pad"}
             inputMode={integer ? "numeric" : "decimal"}
             accessibilityLabel={label}
-            style={[styles.input, { color: theme.text, borderColor: theme.text }]}
+            style={[styles.input, { color: theme.text }]}
           />
         ) : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${label} : ${display}${unit ? ` ${unit}` : ""}`}
+            accessibilityLabel={`${label} : ${display}`}
             onPress={startEditing}
             style={styles.valueArea}
           >
-            <Text style={[styles.value, { color: theme.text }]} numberOfLines={1}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+              style={[styles.value, { color: theme.text }]}
+            >
               {display}
             </Text>
-            {unit ? (
-              <Text style={[styles.unit, { color: theme.textSecondary }]}>{unit}</Text>
-            ) : null}
           </Pressable>
         )}
 
@@ -111,8 +127,8 @@ export function NumericStepper({
           onPress={() => adjust(1)}
           style={({ pressed }) => [
             styles.button,
-            { backgroundColor: theme.surface },
-            pressed && { opacity: 0.6 },
+            { backgroundColor: theme.background },
+            pressed && { opacity: 0.55 },
           ]}
         >
           <Text style={[styles.buttonLabel, { color: theme.text }]}>+</Text>
@@ -124,16 +140,23 @@ export function NumericStepper({
 
 const styles = StyleSheet.create({
   container: {
-    gap: Spacing.one,
+    flex: 1,
+    minWidth: 0,
+    borderRadius: Radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: Spacing.one,
+    paddingHorizontal: Spacing.one,
+    gap: 2,
   },
   label: {
     fontSize: FontSizes.xs,
     fontWeight: 600,
+    textAlign: "center",
   },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.two,
+    gap: 2,
   },
   button: {
     width: MinTouchTarget,
@@ -146,31 +169,34 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.lg,
     fontWeight: 700,
     lineHeight: 28,
+    includeFontPadding: false,
   },
   valueArea: {
     flex: 1,
+    minWidth: 0,
     minHeight: MinTouchTarget,
-    flexDirection: "row",
-    alignItems: "baseline",
+    alignItems: "center",
     justifyContent: "center",
-    gap: 2,
   },
   value: {
-    fontSize: FontSizes.xl,
+    fontSize: FontSizes.display,
+    lineHeight: 46,
     fontWeight: 700,
     fontVariant: ["tabular-nums"],
-  },
-  unit: {
-    fontSize: FontSizes.sm,
-    fontWeight: 600,
+    includeFontPadding: false,
+    textAlign: "center",
   },
   input: {
     flex: 1,
+    minWidth: 0,
     minHeight: MinTouchTarget,
-    borderBottomWidth: 2,
+    padding: 0,
     textAlign: "center",
-    fontSize: FontSizes.xl,
+    textAlignVertical: "center",
+    fontSize: FontSizes.display,
+    lineHeight: 46,
     fontWeight: 700,
     fontVariant: ["tabular-nums"],
+    includeFontPadding: false,
   },
 });

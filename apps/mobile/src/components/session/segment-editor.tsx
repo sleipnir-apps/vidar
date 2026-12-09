@@ -56,12 +56,12 @@ export function SegmentEditor({
             ) : null
           }
         >
-          <View style={[styles.segment, { backgroundColor: theme.background }]}>
-            <View style={styles.header}>
-              <Text style={[styles.title, { color: theme.textSecondary }]}>
-                {labels.session.segment(index + 1)}
-              </Text>
-              {canRemove ? (
+          <View style={styles.segment}>
+            {canRemove ? (
+              <View style={styles.header}>
+                <Text style={[styles.title, { color: theme.textSecondary }]}>
+                  {labels.session.segment(index + 1)}
+                </Text>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={labels.session.removeSegment}
@@ -70,8 +70,8 @@ export function SegmentEditor({
                 >
                   <Ionicons name="trash-outline" size={18} color={theme.textSecondary} />
                 </Pressable>
-              ) : null}
-            </View>
+              </View>
+            ) : null}
 
             <View style={styles.fields}>
               {fields.map((field) => (
@@ -81,7 +81,7 @@ export function SegmentEditor({
                   value={segment[field.field]}
                   step={field.step}
                   integer={field.integer}
-                  unit={field.unit}
+                  allowNegative={field.allowNegative}
                   formatValue={(value) => formatFieldValue(field, value)}
                   parseValue={field.duration ? parseClock : undefined}
                   onChange={(value) => onChange(index, { ...segment, [field.field]: value })}
@@ -125,30 +125,26 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   segment: {
-    gap: Spacing.two,
-    borderRadius: Radius.md,
-    paddingVertical: Spacing.one,
+    gap: Spacing.one,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    minHeight: Spacing.four,
   },
   title: {
     fontSize: FontSizes.xs,
-    fontWeight: 700,
-    textTransform: "uppercase",
+    fontWeight: 600,
   },
   deleteButton: {
-    width: 40,
-    height: 40,
+    width: MinTouchTarget,
+    height: MinTouchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
   fields: {
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "stretch",
     gap: Spacing.two,
   },
   variantRow: {
@@ -156,7 +152,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.two,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
   variantLabel: {
     fontSize: FontSizes.sm,

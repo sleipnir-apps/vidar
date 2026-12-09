@@ -13,15 +13,18 @@ bun run typecheck
 bun run test
 ```
 
-Résultats au 2026-12-07 :
+Résultats au 2026-12-09 :
 
 - `bun run lint` : 0 erreur, 0 avertissement (contrats, API, mobile).
 - `bun run typecheck` : 0 erreur (contrats, API, mobile).
-- `bun run test` : 21 tests contrats + 97 tests API + 115 tests mobile, 0 échec.
+- `bun run test` : 21 tests contrats + 97 tests API + 150 tests mobile, 0 échec.
 
 Les tests mobiles utilisent `bun:sqlite` en mémoire derrière la même interface que
 `expo-sqlite`, donc migrations, repositories et logique de séance sont exercés sans
-appareil.
+appareil. Les rendus de composants utilisent React Native Testing Library avec un mock
+`react-native` complet partagé, enregistré une seule fois via
+`apps/mobile/bunfig.toml` (`src/test/react-native-preload.ts`) pour éviter que les
+mocks partiels ne fuient entre fichiers.
 
 | Fichier | Ce qui est couvert |
 |---|---|
@@ -40,6 +43,13 @@ appareil.
 | `src/data/exercise.repository.test.ts` | normalisation, recherche, filtres, comptes adaptatifs, pagination |
 | `src/api/client.test.ts` | refresh web et rotation de token |
 | `src/features/media/media-cache.service.web.test.ts` | téléchargement média après refresh |
+| `src/components/session/__tests__/session-values.test.ts` | champs attendus pour les 5 `trackingType`, poids toujours présent pour `weight_reps` et `bodyweight_reps` (charge signée optionnelle), valeurs formatées (`42,5`, `2:05`, `1 500`, `—`) |
+| `src/components/session/__tests__/numeric-stepper.test.tsx` | valeur, libellé, unité, tiret quand vide, ±, bornes et valeurs négatives, snapshot du composant |
+| `src/components/session/__tests__/segment-editor.test.tsx` | rendu des 5 `trackingType` (poids/reps, poids du corps, reps seules, durée, distance) et en-têtes de segment uniquement au-delà d'un segment |
+| `src/components/session/__tests__/theme-contrast.test.ts` | contraste WCAG ≥ 4,5:1 des textes sur fond et surface, en clair et en sombre |
+| `src/components/session/__tests__/template-update-switch.test.tsx` | libellé « Mettre à jour la séance modèle », explication par action, désactivé par défaut, cas « La séance modèle n'existe plus. » |
+| `src/components/session/__tests__/session-pills.test.ts` | numérotation globale par exercice (1, 2, 3… et non 1, 2, 3, 1, 2, 3), sélection, échauffement, état validé |
+| `src/components/session/__tests__/live-session-view.test.tsx` | en-tête et méta compacte, barre de progression, pastilles numérotées, ouverture/fermeture de la fiche exercice sans mutation, sans changement de `currentStepIndex`, `restEndsAt` ni `pendingRating` |
 
 Côté contrats, `src/schemas/domain.test.ts` couvre les formes des modèles, des boucles
 et des séances, y compris les champs live (`restEndsAt`, `restStepIndex`,
@@ -124,3 +134,61 @@ EXPO_PUBLIC_API_URL=http://10.0.2.2:3000 bun run start   # puis « a » pour And
   au-delà, une recherche ou un filtre reste nécessaire.
 - Sur le web, l'OPFS n'autorise qu'un seul onglet à ouvrir la base ; fermer l'autre
   onglet puis réessayer suffit.
+
+## 4. Correctif étape 5 — mode live (visuel, Android, libellés, fiche exercice)
+
+### 4.1 Cause racine (valeurs invisibles sur Android)
+
+La zone de série plaçait les champs dans une ligne dimensionnée par son contenu
+(`flexDirection: "row"` sans base explicite). Sur Yoga/Android, un `flex: 1` à
+l'intérieur de cette ligne se résout avec une base nulle : la zone de texte du
+`TextInput` s'effondre et la valeur n'est plus peinte. Le web masquait le problème car
+le `TextInput` y est dimensionné par son contenu (« shrink-to-fit »).
+
+Correctifs : base explicite et `minWidth` sur les champs, hauteur minimale et padding
+du `TextInput`, `fontVariant: ["tabular-nums"]`, `includeFontPadding: false`,
+`textAlignVertical: "center"`, et `adjustsFontSizeToFit` sur les libellés longs. Les
+valeurs passent à 40 sp, chaque champ est dans une carte avec libellé au-dessus, et
+poids + répétitions sont côte à côte lorsque le type le permet. Détails et alternatives
+rejetées : `DECISIONS.md` D-085.
+
+### 4.2 Cause du poids manquant
+
+`fieldsFor` n'exposait le champ poids que pour `weight_reps` ; `bodyweight_reps`
+n'affichait que les répétitions. Le poids est désormais **toujours** affiché pour
+`weight_reps` et `bodyweight_reps`, avec une charge optionnelle et signée (assistance
+négative possible). Vide, il affiche « — » et n'est jamais masqué. Les autres types
+(`reps`, `duration`, `distance`) n'affichent pas de poids.
+
+`trackingType` testés : `weight_reps` (hack squat à la barre, 40 kg × 10),
+`bodyweight_reps` (demi-squat sauté, « — » × 8), `reps` (Pompes test, 12),
+`duration` (Gainage test, 1:00), `distance` (Course test, 1 000 m).
+
+### 4.3 Scénario Android exécuté
+
+Appareil : émulateur `emulator-5554` (x86_64, API 34), Expo Go SDK 57, API locale.
+Compte de test local. Séance de 5 exercices couvrant les 5 `trackingType`.
+
+| # | Scénario | Résultat |
+|---|---|---|
+| 1 | Reps/poids visibles pour poids+reps, poids du corps, reps seules, durée, distance | OK — 40/10, « — »/8, 12, 1:00, 1 000 |
+| 2 | Écran live sans espace vide ni texte coupé à 200 % de police | OK — aucun chevauchement, bouton non rogné |
+| 3 | Ouvrir la fiche depuis le nom et revenir pendant le repos | OK — chrono et notation conservés, aucune mutation ; GIF mis en pause puis repris |
+| 4 | Ajouter un exercice avec et sans « Mettre à jour la séance modèle » | OK — interrupteur désactivé par défaut, explication affichée, phrase secondaire « Sinon… » |
+| 5 | Thème clair / sombre | OK — valeurs et libellés lisibles dans les deux thèmes |
+
+Captures (avant → après) :
+
+- ![Avant — valeurs invisibles](live-android-before.png)
+- ![Après — valeurs visibles](live-android-after.png)
+- ![Police système 200 %](live-android-font-200.png)
+- ![Thème sombre](live-android-dark.png)
+- ![Interrupteur « Mettre à jour la séance modèle »](live-android-template-switch.png)
+
+### 4.4 Non vérifié
+
+- iOS (aucun simulateur disponible).
+- Appareil physique : installation via APK, notifications de repos en arrière-plan,
+  optimisation batterie.
+- Fiche exercice sur un exercice sans média en mode hors ligne total (le placeholder
+  sobre « Aperçu indisponible » a été vérifié en ligne sur un exercice perso sans GIF).
