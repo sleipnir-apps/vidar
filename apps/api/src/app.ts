@@ -10,11 +10,14 @@ import { registerSwagger } from "./plugins/swagger";
 import { healthRoutes, rootHealthRoutes } from "./modules/health/health.route";
 import { registerAuth } from "./plugins/auth";
 import { authRoutes } from "./modules/auth/auth.routes";
+import { apiTokenRoutes } from "./modules/auth/api-token.routes";
 import { adminRoutes } from "./modules/admin/admin.routes";
 import { exerciseRoutes } from "./modules/exercises/exercise.routes";
 import { variantRoutes } from "./modules/exercises/variant.routes";
 import { syncRoutes } from "./modules/sync/sync.routes";
 import { exportRoutes } from "./modules/export/export.routes";
+import { workoutTemplateRoutes } from "./modules/workout-templates/workout-template.routes";
+import { loopRoutes } from "./modules/loops/loop.routes";
 
 export async function buildApp() {
   const app = Fastify({
@@ -51,11 +54,14 @@ export async function buildApp() {
     async (api: FastifyInstance) => {
       await api.register(healthRoutes);
       await api.register(authRoutes);
+      await api.register(apiTokenRoutes);
       await api.register(adminRoutes);
       await api.register(exerciseRoutes);
       await api.register(variantRoutes);
       await api.register(syncRoutes);
       await api.register(exportRoutes);
+      await api.register(workoutTemplateRoutes);
+      await api.register(loopRoutes);
       await api.register(registerMedia);
     },
     { prefix: API_PREFIX }

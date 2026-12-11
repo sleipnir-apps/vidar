@@ -1,9 +1,11 @@
 import fastifyCookie from "@fastify/cookie";
 import fastifyJwt from "@fastify/jwt";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
+import type { ApiTokenScope } from "@template/contracts";
 import { API_PREFIX } from "../config/api-prefix";
 import { env } from "../config/env";
 import { AppError } from "../lib/errors/AppError";
+import { ApiTokenService } from "../modules/auth/api-token.service";
 
 const REFRESH_COOKIE_NAME = "refresh_token";
 // The auth routes are mounted under the API prefix, so the cookie scoped to
@@ -30,9 +32,26 @@ declare module "@fastify/jwt" {
   }
 }
 
+/** Set when the request was authenticated with a long-lived API token. */
+export interface ApiTokenContext {
+  id: string;
+  scopes: ApiTokenScope[];
+}
+
 declare module "fastify" {
+  interface FastifyRequest {
+    apiToken?: ApiTokenContext;
+  }
+
   interface FastifyInstance {
     authenticate: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    /**
+     * Like `authenticate`, but also accepts `Authorization: Bearer vidar_…`.
+     * Routes using it must check the scope they need with `requireScope`.
+     */
+    authenticateAny: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    /** Reject an API token that lacks `scope`; JWTs are unrestricted. */
+    requireScope: (request: FastifyRequest, scope: ApiTokenScope) => void;
     authorizeAdmin: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
     /** Sign an access (5m) + refresh (90d, with jti) pair for a user. */
     signTokens: (user: { id: string; email: string; role: "user" | "admin" }) => {
@@ -93,6 +112,48 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
       }
     }
   );
+
+  const apiTokens = new ApiTokenService(app);
+  await apiTokens.ensureIndexes();
+
+  app.decorate(
+    "authenticateAny",
+    async (request: FastifyRequest, _reply: FastifyReply): Promise<void> => {
+      const authorization = request.headers.authorization ?? "";
+      const bearer = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+      if (bearer.startsWith("vidar_")) {
+        const token = await apiTokens.authenticate(bearer);
+        request.user = {
+          sub: token.userId,
+          email: "",
+          role: "user",
+          type: "access",
+        };
+        request.apiToken = { id: token._id, scopes: token.scopes };
+        return;
+      }
+
+      try {
+        await request.jwtVerify();
+      } catch {
+        throw new AppError("UNAUTHORIZED", "Token invalide ou manquant.", 401, []);
+      }
+      if (request.user.type !== "access") {
+        throw new AppError("UNAUTHORIZED", "Token invalide ou manquant.", 401, []);
+      }
+    }
+  );
+
+  app.decorate("requireScope", (request: FastifyRequest, scope: ApiTokenScope): void => {
+    if (request.apiToken && !request.apiToken.scopes.includes(scope)) {
+      throw new AppError(
+        "FORBIDDEN",
+        `Ce jeton d'API n'a pas la portée requise (${scope}).`,
+        403,
+        []
+      );
+    }
+  });
 
   app.decorate(
     "authorizeAdmin",

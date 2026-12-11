@@ -25,8 +25,9 @@ export async function exerciseRoutes(app: FastifyInstance): Promise<void> {
 
   app.get(
     "/exercises",
-    { preValidation: [app.authenticate], schema: listExercisesRouteSchema },
+    { preValidation: [app.authenticateAny], schema: listExercisesRouteSchema },
     async (request, reply) => {
+      app.requireScope(request, "exercises:read");
       const parsed = ExerciseFiltersSchema.safeParse(request.query);
       if (!parsed.success) {
         throw AppError.validation("Filtres invalides", parsed.error.issues);
@@ -37,16 +38,18 @@ export async function exerciseRoutes(app: FastifyInstance): Promise<void> {
 
   app.get(
     "/exercises/filters",
-    { preValidation: [app.authenticate], schema: exerciseFilterValuesRouteSchema },
+    { preValidation: [app.authenticateAny], schema: exerciseFilterValuesRouteSchema },
     async (request, reply) => {
+      app.requireScope(request, "exercises:read");
       return reply.send(await service.filterValues(request.user.sub));
     }
   );
 
   app.get(
     "/exercises/:id",
-    { preValidation: [app.authenticate], schema: exerciseParamsSchema },
+    { preValidation: [app.authenticateAny], schema: exerciseParamsSchema },
     async (request, reply) => {
+      app.requireScope(request, "exercises:read");
       const { id } = request.params as { id: string };
       return reply.send(await service.get(request.user.sub, id));
     }
@@ -90,8 +93,9 @@ export async function exerciseRoutes(app: FastifyInstance): Promise<void> {
 
   app.get(
     "/exercises/:id/similar",
-    { preValidation: [app.authenticate], schema: similarExercisesRouteSchema },
+    { preValidation: [app.authenticateAny], schema: similarExercisesRouteSchema },
     async (request, reply) => {
+      app.requireScope(request, "exercises:read");
       const { id } = request.params as { id: string };
       const parsed = SimilarLimitSchema.safeParse(
         (request.query as { limit?: unknown } | undefined)?.limit ?? 10

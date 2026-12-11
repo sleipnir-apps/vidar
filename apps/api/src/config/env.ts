@@ -44,6 +44,12 @@ const envSchema = z
     MEDIA_CACHE_MAX_AGE: z.string().default("365d"),
     /** Server-side sync audit trail retention. */
     SYNC_LOG_TTL_DAYS: z.coerce.number().int().positive().default(30),
+    /**
+     * Rate limit applied per API token (not per IP) on routes that accept
+     * long-lived tokens. The global limit still applies on top.
+     */
+    API_TOKEN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
+    API_TOKEN_RATE_LIMIT_WINDOW: z.string().default("1 minute"),
     /** Fastify request body limit; sync batches carry full sessions. */
     BODY_LIMIT_BYTES: z.coerce.number().int().positive().default(4_000_000),
   })

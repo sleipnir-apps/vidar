@@ -102,6 +102,25 @@ export class ExerciseRepository {
     return new Set(documents.map((document) => document._id));
   }
 
+  /** Tracking type of every accessible exercise among `ids`, keyed by id. */
+  async findAccessibleTrackingTypes(
+    ids: string[],
+    userId: string
+  ): Promise<Map<string, TrackingType>> {
+    if (ids.length === 0) return new Map();
+    const documents = await this.col
+      .find(
+        {
+          _id: { $in: ids },
+          deletedAt: null,
+          $or: [{ ownerId: null }, { ownerId: userId }],
+        },
+        { projection: { _id: 1, trackingType: 1 } }
+      )
+      .toArray();
+    return new Map(documents.map((document) => [document._id, document.trackingType]));
+  }
+
   async findAll(
     userId: string,
     filters: ExerciseFilters

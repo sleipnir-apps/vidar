@@ -113,6 +113,193 @@ uniquement, il est **aussi** renvoyé dans le corps : un web local (`localhost:8
 et une API sur IP LAN sont cross-site, et le navigateur n'envoie alors jamais le cookie
 `SameSite=Lax`. En production, le corps web ne contient que `accessToken`.
 
+### Jetons d'API
+
+Les jetons d'API servent aux clients externes (serveur MCP, scripts). Ils remplacent
+le JWT dans l'en-tête `Authorization: Bearer vidar_...` et ne peuvent **jamais**
+créer un autre jeton ni appeler une route admin ou `/sync/*`. Le secret n'est affiché
+qu'une fois, à la création ; seul son hash SHA-256 est stocké.
+
+| Méthode | Chemin | Rôle | Authentification | Description |
+|---|---|---|---|---|
+| `POST` | `/auth/api-tokens` | user | JWT uniquement | Crée un jeton, renvoie le secret en clair une seule fois (201). |
+| `GET` | `/auth/api-tokens` | user | JWT uniquement | Liste les jetons de l'utilisateur, sans secret. |
+| `DELETE` | `/auth/api-tokens/{id}` | user | JWT uniquement | Révoque un jeton (204). Idempotent. |
+
+Portées disponibles :
+
+| Portée | Routes autorisées |
+|---|---|
+| `workouts:read` | `GET /workout-templates`, `GET /workout-templates/{id}`, `GET /loops` |
+| `workouts:create` | `POST /workout-templates` |
+| `exercises:read` | `GET /exercises`, `GET /exercises/{id}`, `/exercises/filters`, `/exercises/{id}/similar` |
+
+```sh
+curl -X POST https://vidar-api.sleipnir.ovh/api/v1/auth/api-tokens \
+  -H "Authorization: Bearer $JWT" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Claude Desktop",
+    "scopes": ["workouts:read", "workouts:create", "exercises:read"],
+    "expiresAt": null
+  }'
+```
+
+```json
+{
+  "token": {
+    "id": "8b1f2a3c-4d5e-6f70-8192-a3b4c5d6e7f8",
+    "name": "Claude Desktop",
+    "scopes": ["workouts:read", "workouts:create", "exercises:read"],
+    "createdAt": "2026-12-11T10:00:00.000Z",
+    "lastUsedAt": null,
+    "expiresAt": null,
+    "revokedAt": null
+  },
+  "secret": "vidar_YmFzZTY0dXJs…"
+}
+```
+
+Un jeton expiré ou révoqué renvoie 401 ; une portée insuffisante renvoie 403 avec
+le nom de la portée manquante. `lastUsedAt` est mis à jour à chaque appel réussi.
+
+### Séances modèles
+
+Création complète d'une séance modèle (blocs, exercices, séries), sans passer par
+`/sync/push`. Le serveur génère tous les identifiants et écrit `serverUpdatedAt` :
+la séance apparaît immédiatement dans le `GET /sync/pull` des autres appareils.
+Aucune route de mise à jour ou de suppression n'existe pour l'instant.
+
+| Méthode | Chemin | Rôle | Authentification | Description |
+|---|---|---|---|---|
+| `POST` | `/workout-templates` | user | Bearer (JWT ou jeton `workouts:create`) | Crée la séance complète (201). |
+| `GET` | `/workout-templates` | user | Bearer (JWT ou jeton `workouts:read`) | Liste paginée des séances non supprimées. |
+| `GET` | `/workout-templates/{id}` | user | Bearer (JWT ou jeton `workouts:read`) | Séance complète ; 404 si absente ou appartenant à un autre utilisateur. |
+
+Champs cibles acceptés selon le `trackingType` de l'exercice :
+
+| `trackingType` | Champs cibles |
+|---|---|
+| `weight_reps` | `targetReps`, `targetWeightKg` |
+| `bodyweight_reps` | `targetReps`, `targetWeightKg` |
+| `reps` | `targetReps` |
+| `duration` | `targetDurationSec` |
+| `distance` | `targetDistanceM` |
+
+Les autres champs cibles doivent rester `null`. `kind: "single"` exige exactement
+un exercice, `superset` entre 2 et 3, `circuit` au moins 3. Chaque série de travail
+doit avoir au moins une cible strictement positive. `clientRequestId` est une clé
+d'idempotence facultative : rejouer le même identifiant renvoie la séance déjà créée.
+
+```sh
+curl -X POST https://vidar-api.sleipnir.ovh/api/v1/workout-templates \
+  -H "Authorization: Bearer vidar_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "clientRequestId": "mcp-2026-12-11-push",
+    "name": "Push du lundi",
+    "note": "Semaine 1",
+    "blocks": [
+      {
+        "kind": "single",
+        "items": [
+          {
+            "exerciseId": "0001",
+            "sets": [
+              { "kind": "warmup", "targetReps": 15, "targetWeightKg": 20 },
+              { "kind": "work", "targetReps": 10, "targetWeightKg": 40 }
+            ]
+          }
+        ]
+      }
+    ]
+  }'
+```
+
+```json
+{
+  "id": "6f2a1c3e-4b5d-4e6f-8a9b-0c1d2e3f4a5b",
+  "name": "Push du lundi",
+  "note": "Semaine 1",
+  "blocks": [
+    {
+      "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "kind": "single",
+      "rounds": 1,
+      "restAfterBlockSec": 0,
+      "items": [
+        {
+          "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+          "exerciseId": "0001",
+          "note": null,
+          "restSec": null,
+          "fallbackVariantId": null,
+          "sets": [
+            {
+              "id": "3c4d5e6f-7a8b-4c9d-0e1f-2a3b4c5d6e7f",
+              "kind": "warmup",
+              "restSec": null,
+              "target": { "reps": 15, "weightKg": 20, "durationSec": null, "distanceM": null }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T10:00:00.000Z",
+  "updatedAt": "2026-12-11T10:00:00.000Z",
+  "deletedAt": null
+}
+```
+
+Une charge invalide renvoie 422 avec le chemin exact de chaque champ fautif :
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "La séance modèle est invalide.",
+    "details": [
+      {
+        "path": "blocks[0].items[0].sets[1].targetReps",
+        "message": "Le champ targetReps n'est pas utilisé pour un exercice de type duration."
+      }
+    ]
+  }
+}
+```
+
+### Boucles
+
+| Méthode | Chemin | Rôle | Authentification | Description |
+|---|---|---|---|---|
+| `GET` | `/loops` | user | Bearer (JWT ou jeton `workouts:read`) | Liste paginée des boucles (routines), statut compris. |
+
+```sh
+curl "https://vidar-api.sleipnir.ovh/api/v1/loops?page=1&limit=20" \
+  -H "Authorization: Bearer vidar_..."
+```
+
+```json
+{
+  "data": [
+    {
+      "id": "9a8b7c6d-5e4f-3a2b-1c0d-9e8f7a6b5c4d",
+      "name": "Push Pull",
+      "status": "active",
+      "isCyclic": true,
+      "entries": [{ "id": "entry-1", "workoutTemplateId": "6f2a1c3e-4b5d-4e6f-8a9b-0c1d2e3f4a5b" }],
+      "cursorIndex": 0,
+      "cycleCount": 3,
+      "createdAt": "2026-12-01T10:00:00.000Z",
+      "updatedAt": "2026-12-11T10:00:00.000Z",
+      "deletedAt": null
+    }
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+}
+```
+
 ### Admin
 
 | Méthode | Chemin | Rôle | Authentification | Description |

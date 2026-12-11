@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
+  CreateApiTokenInputSchema,
+  CreateWorkoutTemplateInputSchema,
   ExerciseFiltersSchema,
   RoutineDataSchema,
   SessionDataSchema,
@@ -241,6 +243,87 @@ describe("SyncPushInputSchema", () => {
           },
         ],
       }).success
+    ).toBe(false);
+  });
+});
+
+describe("CreateWorkoutTemplateInputSchema", () => {
+  const validSet = {
+    kind: "work" as const,
+    targetReps: 10,
+    targetWeightKg: 40,
+    targetDurationSec: null,
+    targetDistanceM: null,
+  };
+
+  it("accepts a single block with target values", () => {
+    const parsed = CreateWorkoutTemplateInputSchema.safeParse({
+      name: "Push",
+      blocks: [
+        {
+          kind: "single",
+          rounds: 1,
+          items: [{ exerciseId: "0001", sets: [validSet] }],
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("rejects an empty name, no block, and a work set without a positive target", () => {
+    expect(CreateWorkoutTemplateInputSchema.safeParse({ name: " ", blocks: [] }).success).toBe(
+      false
+    );
+
+    const parsed = CreateWorkoutTemplateInputSchema.safeParse({
+      name: "Push",
+      blocks: [
+        {
+          kind: "single",
+          rounds: 1,
+          items: [
+            {
+              exerciseId: "0001",
+              sets: [{ kind: "work", targetReps: null, targetWeightKg: 0 }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.issues[0]?.path).toEqual(["blocks", 0, "items", 0, "sets", 0]);
+    }
+  });
+
+  it("enforces the superset and circuit sizes", () => {
+    expect(
+      CreateWorkoutTemplateInputSchema.safeParse({
+        name: "Push",
+        blocks: [
+          {
+            kind: "superset",
+            items: [{ exerciseId: "0001", sets: [validSet] }],
+          },
+        ],
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe("CreateApiTokenInputSchema", () => {
+  it("accepts known scopes and defaults the expiry to null", () => {
+    const parsed = CreateApiTokenInputSchema.parse({
+      name: "MCP",
+      scopes: ["workouts:read", "workouts:create"],
+    });
+    expect(parsed.expiresAt).toBeNull();
+  });
+
+  it("rejects an empty scope list and an unknown scope", () => {
+    expect(CreateApiTokenInputSchema.safeParse({ name: "MCP", scopes: [] }).success).toBe(false);
+    expect(
+      CreateApiTokenInputSchema.safeParse({ name: "MCP", scopes: ["admin:all"] }).success
     ).toBe(false);
   });
 });

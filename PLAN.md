@@ -968,3 +968,19 @@ barre de navigation sans `minHeight: 0` sur les ancêtres `flexShrink`, et un `o
 peut recevoir une mise en page nulle. Tests ajoutés : `buildPlanFor`/`skipExercise`,
 `template-diff`, repository (instantané figé), rendu live. Vérifié sur émulateur,
 captures dans `docs/`. Décisions : D-086.
+
+### Journal — 2026-12-11, création REST, jetons d'API et serveur MCP
+
+Livré sur `feat/live-sessions-recap-history` : `POST /workout-templates` crée
+l'agrégat complet depuis un client externe (UUID serveur, `serverUpdatedAt` pour
+apparaître dans `GET /sync/pull`, idempotence `clientRequestId` par index unique,
+422 français avec chemin de champ), avec `GET /workout-templates` et
+`GET /workout-templates/{id}`. Les jetons d'API (`vidar_...`, SHA-256, portées
+`workouts:read`, `workouts:create`, `exercises:read`) s'ajoutent à l'auth Bearer
+sans jamais pouvoir créer d'autre jeton ni appeler `/admin/*` ou `/sync/*` ; limite
+de débit par jeton et `lastUsedAt`. `GET /loops` complète la lecture des boucles.
+Le workspace `apps/mcp` expose 7 outils (recherche/fiche d'exercice, liste/fiche de
+séance, création, liste/boucle active) en streamable HTTP sans état protégé par
+`MCP_AUTH_TOKEN`, avec stdio en second ; les 422 du backend sont relayés tels quels.
+Documentation : `docs/API.md`, `docs/MCP.md`, `docs/TESTS.md` §6. Décisions :
+D-087 à D-090.

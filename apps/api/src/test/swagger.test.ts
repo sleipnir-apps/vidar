@@ -45,6 +45,11 @@ describe("OpenAPI documentation", () => {
     expect(routes).toContain("/api/v1/sync/pull");
     expect(routes).toContain("/api/v1/export");
     expect(routes).toContain("/api/v1/media/{*}");
+    expect(routes).toContain("/api/v1/auth/api-tokens");
+    expect(routes).toContain("/api/v1/auth/api-tokens/{id}");
+    expect(routes).toContain("/api/v1/workout-templates");
+    expect(routes).toContain("/api/v1/workout-templates/{id}");
+    expect(routes).toContain("/api/v1/loops");
   });
 
   it("gives every operation a tag, a summary and a description", () => {

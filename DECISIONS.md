@@ -1090,3 +1090,72 @@ terminée pour ne pas modifier le modèle au milieu d'un entraînement.
 **Alternative** : garder l'interrupteur « édition permanente » par action (compris à
 l'envers, supprimé) ; utiliser `@react-native-community/slider` (dépendance native
 inutilisable dans Expo Go).
+
+## D-087 — Jetons d'API hachés en SHA-256, pas en bcrypt
+
+**Date** : 2026-12-11
+**Décision** : le secret d'un jeton d'API est généré par CSPRNG (32 octets,
+base64url) avec le préfixe `vidar_`, puis stocké uniquement sous forme de hash
+SHA-256 dans un index unique. Le secret en clair n'est renvoyé qu'à la création.
+**Pourquoi** : un jeton de 256 bits n'est pas attaquable par dictionnaire, donc un
+hash lent (bcrypt/argon2) n'apporte rien et ajoute une latence à chaque requête ;
+SHA-256 permet aussi une recherche directe par index et une comparaison
+constante côté transport MCP. Le préfixe `vidar_` permet au plugin d'auth de
+distinguer un jeton d'API d'un JWT sans essayer de le décoder.
+**Alternative** : bcrypt (coût inutile), stocker le secret en clair (fuite de la
+base = usurpation immédiate), JWT longue durée (impossible à révoquer proprement).
+
+## D-088 — Portées fermées, gestion des jetons en JWT uniquement
+
+**Date** : 2026-12-11
+**Décision** : trois portées seulement (`workouts:read`, `workouts:create`,
+`exercises:read`). Aucune portée d'écriture de boucles ni de suppression. Les
+routes `/auth/api-tokens` restent protégées par `app.authenticate` (JWT) : un jeton
+d'API ne peut pas en créer un autre. `/admin/*` et `/sync/*` restent JWT. Chaque
+jeton a sa propre limite de débit (`config.rateLimit` avec clé `api-token:{id}`) et
+voit `lastUsedAt` mis à jour à chaque appel réussi.
+**Pourquoi** : un client externe n'a besoin que de lire le catalogue, lire les
+séances et en créer ; lui donner la synchronisation complète ou la suppression
+élargirait inutilement la surface en cas de fuite. Une limite par jeton évite
+qu'un client emballé consomme le budget IP de la machine qui l'héberge.
+**Alternative** : un scope global `workouts` (trop large), réutiliser les routes
+`/sync/push` (le client devrait rejouer tout le protocole LWW).
+
+## D-089 — Création d'agrégat REST avec idempotence par `clientRequestId`
+
+**Date** : 2026-12-11
+**Décision** : `POST /workout-templates` reçoit l'agrégat complet, valide avec le
+même schéma Zod que l'éditeur (plus les contrôles catalogue : exercice visible,
+variante possédée, champs cible cohérents avec `trackingType`), génère tous les
+UUID côté serveur et écrit directement dans `workout_templates` avec
+`serverUpdatedAt`. Un index unique partiel `{userId, clientRequestId}` rend le
+rejeu idempotent : même clé = même séance renvoyée, sans écriture. Les erreurs sont
+des 422 français avec `details[{path, message}]`. Aucune route de mise à jour ou de
+suppression n'est ajoutée.
+**Pourquoi** : un client externe ne doit pas avoir à implémenter la file
+`/sync/push` pour créer une séance, et un agent MCP peut réessayer après une
+coupure réseau sans créer de doublon. Écrire `serverUpdatedAt` suffit à faire
+apparaître la séance dans le prochain `GET /sync/pull`, donc dans l'application.
+Réutiliser la validation de l'éditeur évite deux vérités sur les tailles de blocs
+et les cibles positives.
+**Alternative** : passer par `/sync/push` (protocole lourd, opérations à rejouer),
+dédupliquer sur le nom (faux positifs), autoriser PATCH/DELETE tout de suite
+(édition concurrente avec l'app non résolue).
+
+## D-090 — Serveur MCP sans état, HTTP principal et stdio secondaire
+
+**Date** : 2026-12-11
+**Décision** : `apps/mcp` est un workspace Bun autonome. Le transport principal est
+le streamable HTTP en mode sans état : chaque requête crée un serveur et un
+transport, ce qui isole les clients sans store de sessions. Le transport stdio
+reste disponible via `--stdio`. Le HTTP exige `Authorization: Bearer
+$MCP_AUTH_TOKEN`, comparé en temps constant. Le serveur n'expose que des outils de
+lecture et `create_workout_template` ; les 422 du backend sont relayés tel quel.
+**Pourquoi** : un déploiement derrière tunnel n'a pas besoin de sticky sessions, et
+le mode sans état survit aux redémarrages sans perdre de session. Le jeton MCP
+protège l'exposition publique indépendamment du jeton Vidar. Les descriptions des
+outils et le schéma Zod du contrat guident le modèle vers un ordre correct
+(chercher l'exercice avant de créer) et vers les bons champs cible.
+**Alternative** : transport HTTP avec sessions (store en mémoire à gérer), exposer
+directement l'API Vidar au client MCP (pas de descriptions ni de validation
+d'outils), un seul transport stdio (impossible pour un client distant).

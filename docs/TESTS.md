@@ -15,9 +15,10 @@ bun run test
 
 Résultats au 2026-12-11 :
 
-- `bun run lint` : 0 erreur, 0 avertissement (contrats, API, mobile).
-- `bun run typecheck` : 0 erreur (contrats, API, mobile).
-- `bun run test` : 21 tests contrats + 97 tests API + 158 tests mobile, 0 échec.
+- `bun run lint` : 0 erreur, 0 avertissement (contrats, API, MCP, mobile).
+- `bun run typecheck` : 0 erreur (contrats, API, MCP, mobile).
+- `bun run test` : 26 tests contrats + 116 tests API + 158 tests mobile + 13 tests
+  MCP, 0 échec.
 
 Les tests mobiles utilisent `bun:sqlite` en mémoire derrière la même interface que
 `expo-sqlite`, donc migrations, repositories et logique de séance sont exercés sans
@@ -57,6 +58,12 @@ et des séances, y compris les champs live (`restEndsAt`, `restStepIndex`,
 
 Côté API, `sync.test.ts` couvre push/pull, les conflits LWW, l'idempotence et
 l'isolation entre utilisateurs ; aucun endpoint n'a été ajouté.
+
+| Fichier | Ce qui est couvert |
+|---|---|
+| `src/modules/workout-templates/workout-template.test.ts` | création de l'agrégat complet (UUID serveur, cibles `target`), une création valide par `trackingType`, superset et circuit, nom vide, aucun bloc, bloc `single` à 2 exercices, superset à 1, circuit à 2, exercice inconnu, variante inconnue, champ cible incohérent, série de travail sans cible positive, idempotence `clientRequestId` (même id, un seul document), présence dans `GET /sync/pull` et lecture par le propriétaire, 404 pour un autre utilisateur, 401 sans jeton |
+| `src/modules/auth/api-token.test.ts` | création (secret `vidar_` renvoyé une fois, hash SHA-256 seul stocké, aucun secret dans la liste), refus de payloads invalides et d'une expiration passée, accès lecture/création avec les bonnes portées, mise à jour de `lastUsedAt`, 403 mauvaise portée, 401 jeton révoqué/expiré, interdiction de créer un jeton, d'appeler `/admin/*` ou `/sync/push`, révocation d'un jeton d'autrui en 404 |
+| `apps/mcp/src/mcp.test.ts` (workspace MCP) | chaque outil contre un backend de test (filtres transmis, réponses compactes), relais d'un 422 backend tel quel, validation locale avant appel, refus du transport HTTP sans jeton, `initialize` autorisé, comparaison de jeton en temps constant, enregistrement des 7 outils via transport en mémoire |
 
 ## 2. Scénario manuel (13 étapes)
 
@@ -252,3 +259,50 @@ Captures :
 - iOS et appareil physique.
 - Inscription au clavier (même composant que la connexion, vérifiée sur Connexion).
 - Thème sombre et police système 200 % après ces changements.
+
+## 6. Étape 6 — création REST, jetons d'API et serveur MCP
+
+### 6.1 Preuves automatisées
+
+```sh
+bun run lint
+bun run typecheck
+bun run test
+```
+
+Couverture ajoutée (détail dans le tableau de la section 1) : création REST par
+`trackingType`, rejets 422 avec chemin, idempotence, visibilité dans `/sync/pull`,
+jetons (création, portées, révocation, expiration, routes interdites), et les 7 outils
+MCP contre un backend de test avec relais d'erreur 422.
+
+### 6.2 Scénario manuel (à exécuter sur appareil)
+
+Prérequis : API locale ou staging, application connectée avec un compte, MCP configuré
+comme dans `docs/MCP.md`.
+
+| # | Étape | Attendu |
+|---|---|---|
+| 1 | `POST /auth/api-tokens` avec le JWT et les portées `workouts:read`, `workouts:create`, `exercises:read` | 201, `secret` `vidar_...` affiché une seule fois ; la réponse ne contient ni `hash` ni secret dans `token` |
+| 2 | `GET /auth/api-tokens` avec le JWT | Le jeton apparaît, `lastUsedAt` null, aucun secret |
+| 3 | Démarrer `bun run --cwd apps/mcp start`, appeler `/mcp` sans `Authorization` | 401 |
+| 4 | Appeler `search_exercises` avec `{"query":"développé couché"}` | Exercices du catalogue avec `id` et `trackingType` |
+| 5 | Appeler `get_exercise` sur un résultat | Fiche complète, consignes et `trackingType` |
+| 6 | Appeler `create_workout_template` avec un exercice `weight_reps`, `targetReps` et `targetWeightKg` | Séance créée, UUID renvoyés, `created: true` |
+| 7 | Rejouer le même appel avec le même `clientRequestId` | Même `id` de séance, aucun doublon |
+| 8 | Envoyer un `trackingType` incohérent (par exemple `targetWeightKg` sur un exercice `duration`) | 422 relayé par l'outil, `details[].path` = `blocks[0].items[0].sets[0].targetWeightKg` |
+| 9 | Dans l'application, déclencher une synchronisation (ou rouvrir l'onglet Séances) | La séance apparaît sans avoir été créée dans l'app |
+| 10 | Ouvrir la séance dans l'éditeur | Blocs, séries et cibles corrects ; une modification dans l'éditeur est possible et se synchronise normalement |
+| 11 | `GET /loops` avec le jeton, puis `get_active_loop` | Liste des boucles ; la boucle active est renvoyée, ou `{ "activeLoop": null }` |
+| 12 | Appeler `create_workout_template` avec un jeton sans `workouts:create` | 403 avec la portée manquante |
+| 13 | Révoquer le jeton puis rappeler un outil | 401 |
+| 14 | Tenter `POST /auth/api-tokens` avec le jeton d'API | 401 : un jeton ne peut pas en créer un autre |
+
+### 6.3 Non vérifié
+
+- Scénario 6.2 sur émulateur/appareil : l'étape valide les contrats, l'API et les
+  outils MCP en tests automatisés, mais la synchronisation visuelle dans
+  l'application n'a pas été rejouée sur appareil dans cette passe.
+- Client MCP tiers réel (Claude Desktop, tunnel cloudflared) : configuration
+  documentée et transport exercé via `initialize` en test, pas de session cliente
+  externe.
+- iOS et appareil physique.

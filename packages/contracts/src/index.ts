@@ -5,6 +5,7 @@ export * from "./users/user.schema";
 export * from "./users/user.dto";
 export * from "./auth/register";
 export * from "./auth/login";
+export * from "./auth/api-token";
 export * from "./exercises/exercise";
 export * from "./exercises/variant";
 export * from "./templates/workout-template";
