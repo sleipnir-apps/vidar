@@ -169,6 +169,7 @@ function sessionDto(id: string, updatedAt: string, status: SessionDto["status"])
     restDurationSec: null,
     restStepIndex: null,
     pausedMs: 0,
+    skippedExerciseIds: [],
     createdAt: "2026-01-01T09:00:00.000Z",
     updatedAt,
     deletedAt: null,

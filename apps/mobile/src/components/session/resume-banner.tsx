@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FontSizes, Spacing } from "@/constants/theme";
 import { formatDuration } from "@/domain/format";
-import { buildPlan, isStepDone } from "@/domain/session-plan";
+import { buildPlanFor, isStepDone } from "@/domain/session-plan";
 import { useInProgressSession, useInProgressSessions } from "@/features/sessions/use-live-session";
 import { useCancelSession } from "@/features/sessions/use-sessions";
 import { useTheme } from "@/hooks/use-theme";
@@ -33,7 +33,7 @@ export function ResumeBanner() {
 
   const progress = useMemo(() => {
     if (!session) return { done: 0, total: 0 };
-    const plan = buildPlan(session.snapshot);
+    const plan = buildPlanFor(session.snapshot, session.skippedExerciseIds);
     const state = {
       status: session.status,
       snapshot: session.snapshot,
@@ -45,6 +45,7 @@ export function ResumeBanner() {
       restDurationSec: session.restDurationSec,
       restStepIndex: session.restStepIndex,
       pausedMs: session.pausedMs,
+      skippedExerciseIds: session.skippedExerciseIds,
     };
     return {
       done: plan.filter((step) => isStepDone(state, step)).length,

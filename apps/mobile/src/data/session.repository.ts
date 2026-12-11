@@ -18,6 +18,7 @@ import {
   addStep as addStepToSnapshot,
   applyRating as applyRatingToState,
   buildPlan,
+  buildPlanFor,
   finishSession as finishState,
   firstOpenStep,
   goTo as goToStep,
@@ -27,6 +28,7 @@ import {
   removeStep as removeStepFromSnapshot,
   reorderExercises as reorderSnapshot,
   setFallbackVariant as setFallbackVariantInSnapshot,
+  skipExercise as skipExerciseInState,
   skipRest as skipRestState,
   validateStep as validateStepInState,
   type LiveState,
@@ -57,6 +59,7 @@ export interface LocalSession {
   restDurationSec: number | null;
   restStepIndex: number | null;
   pausedMs: number;
+  skippedExerciseIds: string[];
   updatedAt: string;
   /** Whole minutes are enough for the day list. */
   durationSec: number | null;
@@ -86,6 +89,7 @@ interface SessionDataJson {
   restDurationSec: number | null;
   restStepIndex: number | null;
   pausedMs: number;
+  skippedExerciseIds: string[];
 }
 
 interface SetJoinRow {
@@ -141,6 +145,7 @@ function parseSessionData(raw: string): SessionDataJson {
       restDurationSec: parsed.restDurationSec ?? null,
       restStepIndex: parsed.restStepIndex ?? null,
       pausedMs: parsed.pausedMs ?? 0,
+      skippedExerciseIds: Array.isArray(parsed.skippedExerciseIds) ? parsed.skippedExerciseIds : [],
     };
   } catch {
     return {
@@ -153,6 +158,7 @@ function parseSessionData(raw: string): SessionDataJson {
       restDurationSec: null,
       restStepIndex: null,
       pausedMs: 0,
+      skippedExerciseIds: [],
     };
   }
 }
@@ -171,6 +177,7 @@ function dataFromSession(session: {
   restDurationSec: number | null;
   restStepIndex: number | null;
   pausedMs: number;
+  skippedExerciseIds: string[];
 }): SessionDataJson {
   return {
     snapshot: session.snapshot,
@@ -182,6 +189,7 @@ function dataFromSession(session: {
     restDurationSec: session.restDurationSec,
     restStepIndex: session.restStepIndex,
     pausedMs: session.pausedMs,
+    skippedExerciseIds: session.skippedExerciseIds,
   };
 }
 
@@ -205,6 +213,7 @@ function rowToLocal(row: SessionRow): LocalSession {
     restDurationSec: data.restDurationSec,
     restStepIndex: data.restStepIndex,
     pausedMs: data.pausedMs,
+    skippedExerciseIds: data.skippedExerciseIds,
     updatedAt: row.updated_at,
     durationSec: durationBetween(row.started_at, row.finished_at),
   };
@@ -222,6 +231,7 @@ function liveState(session: LocalSession): LiveState {
     restDurationSec: session.restDurationSec,
     restStepIndex: session.restStepIndex,
     pausedMs: session.pausedMs,
+    skippedExerciseIds: session.skippedExerciseIds,
   };
 }
 
@@ -243,6 +253,7 @@ function payloadFor(row: SessionRow, data: SessionDataJson) {
     restDurationSec: data.restDurationSec,
     restStepIndex: data.restStepIndex,
     pausedMs: data.pausedMs,
+    skippedExerciseIds: data.skippedExerciseIds,
     createdAt: row.created_at,
   };
 }
@@ -410,6 +421,7 @@ export class SessionRepository {
       restDurationSec: null,
       restStepIndex: null,
       pausedMs: 0,
+      skippedExerciseIds: [],
     };
 
     await this.db.withTransactionAsync(async () => {
@@ -454,6 +466,7 @@ export class SessionRepository {
           restDurationSec: null,
           restStepIndex: null,
           pausedMs: 0,
+          skippedExerciseIds: [],
           createdAt: timestamp,
         },
         updatedAt: timestamp,
@@ -507,7 +520,7 @@ export class SessionRepository {
   ): Promise<LocalSession> {
     return this.updateState(userId, id, (session) => {
       const state = liveState(session);
-      const plan = buildPlan(state.snapshot);
+      const plan = buildPlanFor(state.snapshot, state.skippedExerciseIds);
       return validateStepInState(state, plan, stepIndex, values, exerciseName, Date.now());
     });
   }
@@ -521,7 +534,7 @@ export class SessionRepository {
   ): Promise<LocalSession> {
     return this.updateState(userId, id, (session) => {
       const state = liveState(session);
-      const plan = buildPlan(state.snapshot);
+      const plan = buildPlanFor(state.snapshot, state.skippedExerciseIds);
       return applyRatingToState(state, plan, stepIndex, rating, exerciseName, Date.now());
     });
   }
@@ -530,13 +543,22 @@ export class SessionRepository {
   async goToStep(userId: string, id: string, stepIndex: number): Promise<LocalSession> {
     return this.updateState(userId, id, (session) => {
       const state = liveState(session);
-      const plan = buildPlan(state.snapshot);
+      const plan = buildPlanFor(state.snapshot, state.skippedExerciseIds);
       return goToStep(state, plan, stepIndex);
     });
   }
 
   async skipRest(userId: string, id: string): Promise<LocalSession> {
     return this.updateState(userId, id, (session) => skipRestState(liveState(session)));
+  }
+
+  /** Hides one exercise for the rest of the session without touching history. */
+  async skipExercise(userId: string, id: string, blockIndex: number): Promise<LocalSession> {
+    return this.updateState(userId, id, (session) => {
+      const state = liveState(session);
+      const plan = buildPlanFor(state.snapshot, state.skippedExerciseIds);
+      return skipExerciseInState(state, plan, blockIndex);
+    });
   }
 
   /**
@@ -676,8 +698,8 @@ export class SessionRepository {
     return this.editSnapshot(
       userId,
       id,
-      (snapshot) => {
-        const step = buildPlan(snapshot)[stepIndex];
+      (snapshot, state) => {
+        const step = buildPlanFor(snapshot, state.skippedExerciseIds)[stepIndex];
         return step ? addStepToSnapshot(snapshot, step) : null;
       },
       options.permanent
@@ -694,7 +716,7 @@ export class SessionRepository {
       userId,
       id,
       (snapshot, state) => {
-        const plan = buildPlan(snapshot);
+        const plan = buildPlanFor(snapshot, state.skippedExerciseIds);
         const step = plan[stepIndex];
         if (!step) return null;
         // A validated set is history: it can be corrected, never deleted.
@@ -791,10 +813,10 @@ export class SessionRepository {
     const edit = editor(session.snapshot, state);
     if (!edit) throw new LiveSessionError("lastSet");
 
-    const oldPlan = buildPlan(session.snapshot);
+    const oldPlan = buildPlanFor(session.snapshot, state.skippedExerciseIds);
     const pendingStepId =
       session.pendingRating !== null ? (oldPlan[session.pendingRating]?.id ?? null) : null;
-    const nextPlan = buildPlan(edit.snapshot);
+    const nextPlan = buildPlanFor(edit.snapshot, state.skippedExerciseIds);
     const focusIndex = edit.focusStepId
       ? nextPlan.findIndex((step) => step.id === edit.focusStepId)
       : -1;
@@ -1133,6 +1155,7 @@ export class SessionRepository {
       restDurationSec: session.restDurationSec,
       restStepIndex: session.restStepIndex,
       pausedMs: session.pausedMs,
+      skippedExerciseIds: session.skippedExerciseIds,
     };
     await this.db.withTransactionAsync(async () => {
       await this.db.runAsync(

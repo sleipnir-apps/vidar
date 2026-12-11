@@ -80,6 +80,12 @@ export const SessionDataBaseSchema = z.object({
   restStepIndex: z.number().int().nonnegative().nullable().default(null),
   /** Time spent paused; always 0 until a pause feature exists. */
   pausedMs: z.number().int().nonnegative().default(0),
+  /**
+   * Exercises the user skipped during the session. They stay in the snapshot
+   * and in the template, but are hidden from the live plan so the next session
+   * pre-fills from the previous session that actually trained them.
+   */
+  skippedExerciseIds: z.array(z.string().min(1)).max(50).default([]),
 });
 export type SessionDataBase = z.infer<typeof SessionDataBaseSchema>;
 
@@ -121,6 +127,7 @@ export const SessionDtoSchema = z.object({
   restDurationSec: z.number().int().nonnegative().nullable(),
   restStepIndex: z.number().int().nonnegative().nullable(),
   pausedMs: z.number().int().nonnegative(),
+  skippedExerciseIds: z.array(z.string().min(1)),
   createdAt: IsoDateTimeSchema,
   updatedAt: IsoDateTimeSchema,
   deletedAt: NullableIsoDateTimeSchema,

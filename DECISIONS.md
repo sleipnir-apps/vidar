@@ -1065,3 +1065,28 @@ garde l'état monté et fonctionne avec le GIF déjà en cache. La numérotation
 **Alternative** : retirer le poids des exercices au poids du corps (faux : une charge
 signée reste utile), pousser une route pour la fiche (perte d'état et re-téléchargement
 du GIF).
+
+## D-086 — Corrections d'usage du mode live et mise à jour du modèle en fin de séance
+
+**Date** : 2026-12-11
+**Décision** : la valeur d'une série occupe toute la largeur de sa carte (police
+adaptative) et les boutons −/+ sont réduits ; le ressenti devient une rangée de 5 emojis
+pleine largeur et le RPE un curseur maison 1–10 (`PanResponder`, aucune dépendance
+native) accompagné de son explication ; le chrono passe en rouge à ≤ 10 s ; l'aperçu
+central bascule entre GIF et description et « Ajouter un segment » est expliqué.
+« Passer cet exercice » persiste son identifiant dans `skippedExerciseIds` (séance
+seulement, instantané intact), le préremplissage saute la dernière séance où il était
+passé et affiche « à définir » sans historique ; « Modifier cet exercice » remplace
+l'édition du modèle dans les Options. Les contrôles de mise à jour du modèle sont
+retirés des Options : à la fin d'une séance, seules la liste aplatie et l'ordre des
+exercices sont comparés (poids, cibles et nombre de séries ignorés) et une feuille
+liste ajouts/retraits/réordonnancement avant de mettre à jour ou de terminer sans mise
+à jour. Les écrans de connexion et d'inscription remontent au-dessus du clavier.
+**Pourquoi** : l'ancien champ tronquait 100 et 10,25 ; les boutons émotion pleine
+largeur débordaient ; l'édition du modèle depuis la séance était ambiguë (on ne savait
+pas si un changement était permanent) ; et un changement de liste voulu pendant une
+séance devait pouvoir être reporté dans le modèle, mais seulement une fois la séance
+terminée pour ne pas modifier le modèle au milieu d'un entraînement.
+**Alternative** : garder l'interrupteur « édition permanente » par action (compris à
+l'envers, supprimé) ; utiliser `@react-native-community/slider` (dépendance native
+inutilisable dans Expo Go).

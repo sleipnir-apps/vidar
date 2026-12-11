@@ -138,18 +138,24 @@ export function formatFieldValue(field: SegmentFieldConfig, value: number | null
 export function segmentSummary(segment: PerformedSegment, trackingType: TrackingType): string {
   switch (trackingType) {
     case "weight_reps": {
-      if (segment.weightKg === null && segment.reps === null) return "—";
-      return `${segment.weightKg === null ? "—" : `${formatNumber(segment.weightKg, false)} kg`} × ${
-        segment.reps ?? "—"
-      }`;
+      if (segment.weightKg === null && segment.reps === null) return labels.session.toDefine;
+      return `${
+        segment.weightKg === null
+          ? labels.session.toDefine
+          : `${formatNumber(segment.weightKg, false)} kg`
+      } × ${segment.reps ?? labels.session.toDefine}`;
     }
     case "bodyweight_reps":
     case "reps":
-      return segment.reps === null ? "—" : `${segment.reps} reps`;
+      return segment.reps === null ? labels.session.toDefine : `${segment.reps} reps`;
     case "duration":
-      return segment.durationSec === null ? "—" : formatClock(segment.durationSec);
+      return segment.durationSec === null
+        ? labels.session.toDefine
+        : formatClock(segment.durationSec);
     case "distance":
-      return segment.distanceM === null ? "—" : formatDistance(segment.distanceM);
+      return segment.distanceM === null
+        ? labels.session.toDefine
+        : formatDistance(segment.distanceM);
   }
 }
 

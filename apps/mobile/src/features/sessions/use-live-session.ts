@@ -135,6 +135,14 @@ export function useSkipRest() {
   );
 }
 
+export function useSkipExercise() {
+  return useLiveAction<{ sessionId: string; blockIndex: number }>(
+    (repository, userId, variables) =>
+      repository.skipExercise(userId, variables.sessionId, variables.blockIndex),
+    { delayMs: 2000 }
+  );
+}
+
 export function useFinishSession() {
   return useLiveAction<{ sessionId: string; early: boolean; countInLoop: boolean }>(
     (repository, userId, variables) =>

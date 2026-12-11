@@ -44,6 +44,8 @@ export interface LiveState {
   restDurationSec: number | null;
   restStepIndex: number | null;
   pausedMs: number;
+  /** Exercises hidden from the live plan for the rest of this session. */
+  skippedExerciseIds: string[];
 }
 
 function stepId(set: TemplateSet, round: number): string {
@@ -129,6 +131,18 @@ export function buildPlan(snapshot: SessionSnapshot): PlanStep[] {
   return steps.map((step, index) => ({ ...step, index }));
 }
 
+/**
+ * Plan shown during a live session: skipped exercises are hidden and the
+ * remaining steps are renumbered so cursors still index this exact list.
+ */
+export function buildPlanFor(snapshot: SessionSnapshot, skippedExerciseIds: string[]): PlanStep[] {
+  if (skippedExerciseIds.length === 0) return buildPlan(snapshot);
+  const skipped = new Set(skippedExerciseIds);
+  return buildPlan(snapshot)
+    .filter((step) => !skipped.has(step.exerciseId))
+    .map((step, index) => ({ ...step, index }));
+}
+
 export function performedSetFor(state: LiveState, stepIdValue: string): PerformedSet | null {
   for (const performed of state.performed) {
     const set = performed.sets.find((candidate) => candidate.id === stepIdValue);
@@ -166,6 +180,7 @@ export function remainingRestMs(state: LiveState, now: number): number {
 function cloneState(state: LiveState): LiveState {
   return {
     ...state,
+    skippedExerciseIds: [...state.skippedExerciseIds],
     snapshot: { ...state.snapshot, blocks: state.snapshot.blocks.map((block) => ({ ...block })) },
     performed: state.performed.map((performed) => ({
       ...performed,
@@ -292,6 +307,23 @@ export function applyRating(
 export function goTo(state: LiveState, plan: PlanStep[], stepIndex: number): LiveState {
   if (stepIndex < 0 || stepIndex >= plan.length) return state;
   return { ...state, currentStepIndex: stepIndex };
+}
+
+/**
+ * Hides every set of one exercise for the rest of the session. The snapshot is
+ * untouched, so the template and later sessions keep the exercise; the next
+ * pre-fill simply reads an older session that trained it.
+ */
+export function skipExercise(state: LiveState, plan: PlanStep[], blockIndex: number): LiveState {
+  const block = state.snapshot.blocks[blockIndex];
+  if (!block) return state;
+  const skipped = [
+    ...new Set([...state.skippedExerciseIds, ...block.items.map((item) => item.exerciseId)]),
+  ];
+  const pendingStepId =
+    state.pendingRating !== null ? (plan[state.pendingRating]?.id ?? null) : null;
+  const next: LiveState = { ...state, skippedExerciseIds: skipped };
+  return reconcileAfterPlanChange(next, buildPlanFor(state.snapshot, skipped), pendingStepId);
 }
 
 export function skipRest(state: LiveState): LiveState {

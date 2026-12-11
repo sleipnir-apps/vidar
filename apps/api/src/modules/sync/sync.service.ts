@@ -462,6 +462,7 @@ export class SyncService {
       restDurationSec: data.restDurationSec,
       restStepIndex: data.restStepIndex,
       pausedMs: data.pausedMs,
+      skippedExerciseIds: data.skippedExerciseIds,
       createdAt: existing?.createdAt ?? new Date(data.createdAt),
       updatedAt: new Date(operation.updatedAt),
       deletedAt: deletedAtOf(operation),

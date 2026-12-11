@@ -949,3 +949,22 @@ le même gabarit), libellé unique « Mettre à jour la séance modèle » avec 
 action, et fiche exercice plein écran depuis le nom/GIF sans quitter la séance. Tests de
 rendu ajoutés (RNTL + mock `react-native` partagé via préchargement Bun) et scénario
 Android exécuté sur émulateur, captures dans `docs/`. Décisions : D-085.
+
+### Journal — 2026-12-11, corrections d'usage du mode live
+
+Corrections demandées après essai sur appareil : valeur de série pleine largeur
+(100 kg et 10,25 entiers) et boutons −/+ réduits ; ressenti en 5 emojis pleine largeur
+et RPE par curseur 1–10 avec explication ; chrono rouge à ≤ 10 s ; bascule d'aperçu
+GIF/description et aide sur « Ajouter un segment » ; navigation précédent/suivant entre
+exercices. « Passer cet exercice » masque l'exercice du plan courant sans toucher à
+l'instantané (`skippedExerciseIds`), le préremplissage remonte à la séance n-2 et affiche
+« à définir » sans historique ; « Modifier cet exercice » remplace l'édition du modèle
+dans les Options. Les contrôles de mise à jour du modèle disparaissent des Options : en
+fin de séance, une comparaison de la liste aplatie des exercices (poids, cibles et
+nombre de séries ignorés) propose ajouts, retraits et réordonnancement dans une feuille
+« Mettre à jour la séance modèle ? ». Les écrans de connexion/inscription remontent
+au-dessus du clavier. Piège Android corrigé au passage : le pied de page passait sous la
+barre de navigation sans `minHeight: 0` sur les ancêtres `flexShrink`, et un `onLayout`
+peut recevoir une mise en page nulle. Tests ajoutés : `buildPlanFor`/`skipExercise`,
+`template-diff`, repository (instantané figé), rendu live. Vérifié sur émulateur,
+captures dans `docs/`. Décisions : D-086.

@@ -66,13 +66,14 @@ export function RestTimer({ endsAt, durationSec, onSkip }: RestTimerProps) {
   }, [remaining, player]);
 
   if (remaining <= 0) return null;
+  const urgent = remaining <= 10_000;
 
   return (
     <View style={styles.container} accessibilityLiveRegion="polite">
       <View style={styles.row}>
         <Text
           accessibilityLabel={remainingLabel(remaining)}
-          style={[styles.time, { color: theme.text }]}
+          style={[styles.time, { color: urgent ? theme.danger : theme.text }]}
         >
           {formatClock(Math.ceil(remaining / 1000))}
         </Text>

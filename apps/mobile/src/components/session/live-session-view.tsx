@@ -24,7 +24,7 @@ import type { LocalSession } from "@/data/session.repository";
 import { getDatabase } from "@/db/database";
 import { lastTimeForStep, prefillForStep } from "@/domain/session-records";
 import {
-  buildPlan,
+  buildPlanFor,
   isRestActive,
   isSessionComplete,
   isStepDone,
@@ -35,12 +35,14 @@ import {
 } from "@/domain/session-plan";
 import { useVariants } from "@/features/exercises/use-exercise-mutations";
 import {
+  useAddStep,
   useApplyRating,
   useFinishSession,
   useGoToStep,
   useKeepAwakePreference,
   usePastSetsForExercise,
   useSetSessionFallbackVariant,
+  useSkipExercise,
   useSkipRest,
   useValidateStep,
 } from "@/features/sessions/use-live-session";
@@ -52,18 +54,21 @@ import {
 } from "@/features/sessions/rest-notifications";
 import { useMediaUri } from "@/features/media/use-media-uri";
 import { useExerciseMap } from "@/features/training/use-exercise-map";
-import { useTemplates } from "@/features/training/use-templates";
+import { useTemplates, useUpdateTemplate } from "@/features/training/use-templates";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
+import { diffTemplateExercises } from "@/domain/template-diff";
 import { showAlert } from "@/lib/alert";
 import { goBack } from "@/lib/navigation";
 import { useSession } from "@/store/session.store";
 
+import { ExerciseEditSheet } from "./exercise-edit-sheet";
 import { ExerciseInfoModal } from "./exercise-info-modal";
 import { setPills } from "./session-pills";
 import { RatingZone } from "./rating-zone";
 import { RestTimer } from "./rest-timer";
 import { SessionOptionsSheet } from "./session-options-sheet";
+import { TemplateUpdateSheet } from "./template-update-sheet";
 import { SetZone } from "./set-zone";
 import { hasValue, inferTrackingType } from "./session-values";
 
@@ -72,8 +77,7 @@ const NOTIFICATIONS_ASKED_KEY = "restNotificationsAsked";
 
 type NotificationStatus = "unknown" | "granted" | "denied";
 
-type VariantTarget =
-  { kind: "segment"; index: number } | { kind: "set" } | { kind: "fallback"; permanent: boolean };
+type VariantTarget = { kind: "segment"; index: number } | { kind: "fallback"; permanent: boolean };
 
 interface LiveSessionViewProps {
   session: LocalSession;
@@ -92,6 +96,7 @@ function stateOf(session: LocalSession): LiveState {
     restDurationSec: session.restDurationSec,
     restStepIndex: session.restStepIndex,
     pausedMs: session.pausedMs,
+    skippedExerciseIds: session.skippedExerciseIds,
   };
 }
 
@@ -110,7 +115,10 @@ function templateItemFor(step: PlanStep): TemplateItem {
 export function LiveSessionView({ session, initialFinishEarly = false }: LiveSessionViewProps) {
   const theme = useTheme();
   const userId = useSession().user?.id ?? "";
-  const plan = useMemo(() => buildPlan(session.snapshot), [session.snapshot]);
+  const plan = useMemo(
+    () => buildPlanFor(session.snapshot, session.skippedExerciseIds),
+    [session.snapshot, session.skippedExerciseIds]
+  );
   const state = useMemo(() => stateOf(session), [session]);
   const stepIndex = Math.min(Math.max(session.currentStepIndex, 0), Math.max(plan.length - 1, 0));
   const step = plan[stepIndex] ?? null;
@@ -119,13 +127,21 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
     : null;
   const item =
     block && step ? (block.items.find((value) => value.id === step.itemId) ?? null) : null;
-  const exerciseIds = useMemo(
-    () =>
-      session.snapshot.blocks.flatMap((value) =>
-        value.items.map((currentItem) => currentItem.exerciseId)
-      ),
-    [session.snapshot.blocks]
-  );
+  const { templates } = useTemplates();
+  const template = session.templateId
+    ? (templates.find((value) => value.id === session.templateId) ?? null)
+    : null;
+  // Names of removed template exercises are not in the session snapshot.
+  const exerciseIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const value of session.snapshot.blocks) {
+      for (const currentItem of value.items) ids.add(currentItem.exerciseId);
+    }
+    for (const value of template?.blocks ?? []) {
+      for (const currentItem of value.items) ids.add(currentItem.exerciseId);
+    }
+    return [...ids];
+  }, [session.snapshot.blocks, template]);
   const { exercises } = useExerciseMap(exerciseIds);
   const exercise = step ? (exercises.get(step.exerciseId) ?? null) : null;
   const trackingType =
@@ -140,14 +156,23 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
 
   const validateStep = useValidateStep();
   const applyRating = useApplyRating();
+  const addStep = useAddStep();
   const goToStep = useGoToStep();
   const skipRest = useSkipRest();
+  const skipExercise = useSkipExercise();
   const finishSession = useFinishSession();
   const cancelSession = useCancelSession();
   const setFallbackVariant = useSetSessionFallbackVariant();
+  const updateTemplate = useUpdateTemplate();
   const keepAwake = useKeepAwakePreference();
-  const { templates } = useTemplates();
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [templatePromptOpen, setTemplatePromptOpen] = useState(false);
+  const [pendingFinish, setPendingFinish] = useState<{
+    early: boolean;
+    countInLoop: boolean;
+  } | null>(null);
+  const [previewMode, setPreviewMode] = useState<"gif" | "description">("gif");
   const [finishOpen, setFinishOpen] = useState(initialFinishEarly);
   const [draft, setDraft] = useState<{ stepId: string; segments: PerformedSegment[] } | null>(null);
   const [variantTarget, setVariantTarget] = useState<VariantTarget | null>(null);
@@ -162,9 +187,30 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
   const doneCount = plan.filter((currentStep) => isStepDone(state, currentStep)).length;
   const complete = isSessionComplete(state, plan);
   const restActive = isRestActive(state, Date.now());
-  const templateExists = session.templateId
-    ? templates.some((template) => template.id === session.templateId)
-    : false;
+  const templateDiff = useMemo(
+    () => (template ? diffTemplateExercises(template.blocks, session.snapshot.blocks) : null),
+    [template, session.snapshot.blocks]
+  );
+  const visibleBlockIndices = useMemo(
+    () => [...new Set(plan.map((currentStep) => currentStep.blockIndex))],
+    [plan]
+  );
+  const exercisePosition = step ? visibleBlockIndices.indexOf(step.blockIndex) + 1 : 0;
+  const firstStepOfBlock = (blockIndex: number) =>
+    plan.findIndex((currentStep) => currentStep.blockIndex === blockIndex);
+  const previousExerciseIndex = step
+    ? (visibleBlockIndices
+        .filter((index) => index < step.blockIndex)
+        .map(firstStepOfBlock)
+        .filter((index) => index >= 0)
+        .at(-1) ?? null)
+    : null;
+  const nextExerciseIndex = step
+    ? (visibleBlockIndices
+        .filter((index) => index > step.blockIndex)
+        .map(firstStepOfBlock)
+        .find((index) => index >= 0) ?? null)
+    : null;
 
   const prefill = useMemo(() => {
     if (!step) return null;
@@ -314,10 +360,6 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
       );
       return;
     }
-    if (target.kind === "set") {
-      updateSegments(segments.map((segment) => ({ ...segment, variantId })));
-      return;
-    }
     setFallbackVariant.mutate(
       {
         sessionId: session.id,
@@ -376,11 +418,71 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
     );
   }
 
+  function addSetAndRate(values: RatingValues) {
+    if (!step) return;
+    const cleaned = values.segments.filter(hasValue);
+    if (cleaned.length === 0) {
+      setRatingError(labels.session.valuesRequired);
+      return;
+    }
+    setRatingError(null);
+    const ratedIndex = stepIndex;
+    applyRating.mutate(
+      {
+        sessionId: session.id,
+        stepIndex: ratedIndex,
+        rating: { ...values, segments: cleaned },
+        exerciseName: exercise?.name ?? labels.session.unavailableExercise,
+      },
+      {
+        onSuccess: () => {
+          setDraft(null);
+          addStep.mutate(
+            { sessionId: session.id, stepIndex: ratedIndex, permanent: false },
+            { onError: () => setRatingError(labels.session.saveError) }
+          );
+        },
+        onError: () => setRatingError(labels.session.saveError),
+      }
+    );
+  }
+
   function navigate(nextIndex: number) {
     if (nextIndex < 0 || nextIndex >= plan.length) return;
     setSetError(null);
     setRatingError(null);
     goToStep.mutate({ sessionId: session.id, stepIndex: nextIndex });
+  }
+
+  function requestSkipExercise() {
+    if (!step) return;
+    const blockIndex = step.blockIndex;
+    const name = exercise?.name ?? labels.session.unavailableExercise;
+    showAlert(
+      labels.session.skipExerciseConfirmTitle,
+      labels.session.skipExerciseConfirmMessage(name),
+      [
+        { text: labels.common.cancel, style: "cancel" },
+        {
+          text: labels.session.skipExerciseAction,
+          style: "destructive",
+          onPress: () => {
+            setOptionsOpen(false);
+            setSetError(null);
+            setRatingError(null);
+            skipExercise.mutate(
+              { sessionId: session.id, blockIndex },
+              { onError: () => showAlert(labels.session.saveError) }
+            );
+          },
+        },
+      ]
+    );
+  }
+
+  function requestEditExercise() {
+    setOptionsOpen(false);
+    setEditOpen(true);
   }
 
   function handleSkipRest() {
@@ -403,6 +505,30 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
 
   function runFinish(early: boolean, countInLoop: boolean) {
     setFinishOpen(false);
+    if (template && templateDiff?.changed) {
+      setPendingFinish({ early, countInLoop });
+      setTemplatePromptOpen(true);
+      return;
+    }
+    finishNow(early, countInLoop, false);
+  }
+
+  function finishNow(early: boolean, countInLoop: boolean, update: boolean) {
+    setTemplatePromptOpen(false);
+    setPendingFinish(null);
+    if (update && template) {
+      updateTemplate.mutate(
+        {
+          id: template.id,
+          data: {
+            name: session.snapshot.name,
+            note: session.snapshot.note,
+            blocks: session.snapshot.blocks,
+          },
+        },
+        { onError: () => showAlert(labels.session.templateUpdateError) }
+      );
+    }
     finishSession.mutate(
       { sessionId: session.id, early, countInLoop },
       {
@@ -448,6 +574,13 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
   const exerciseName = exercise?.name ?? labels.session.unavailableExercise;
   const roundLabel =
     block && block.kind !== "single" ? labels.session.round(step.round, block.rounds) : null;
+  const instructionSteps = exercise
+    ? exercise.instructionSteps.length > 0
+      ? exercise.instructionSteps
+      : exercise.instructions
+        ? [exercise.instructions]
+        : []
+    : [];
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
@@ -481,8 +614,7 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
               adjustsFontSizeToFit
               minimumFontScale={0.8}
             >
-              {labels.session.exercisePosition(step.blockIndex + 1, session.snapshot.blocks.length)}{" "}
-              ·{" "}
+              {labels.session.exercisePosition(exercisePosition, visibleBlockIndices.length)} ·{" "}
               {step.set.kind === "warmup"
                 ? labels.session.warmup
                 : labels.session.setPosition(
@@ -542,12 +674,57 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
         </View>
       </View>
 
+      {visibleBlockIndices.length > 1 ? (
+        <View style={styles.exerciseNav}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={labels.session.previousExercise}
+            accessibilityState={{ disabled: previousExerciseIndex === null }}
+            disabled={previousExerciseIndex === null}
+            onPress={() => {
+              if (previousExerciseIndex !== null) navigate(previousExerciseIndex);
+            }}
+            style={({ pressed }) => [
+              styles.exerciseNavButton,
+              previousExerciseIndex === null && styles.disabled,
+              pressed && { opacity: 0.6 },
+            ]}
+          >
+            <Ionicons name="chevron-back" size={16} color={theme.text} />
+            <Text style={[styles.exerciseNavLabel, { color: theme.text }]} numberOfLines={1}>
+              {labels.session.previousExercise}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={labels.session.nextExercise}
+            accessibilityState={{ disabled: nextExerciseIndex === null }}
+            disabled={nextExerciseIndex === null}
+            onPress={() => {
+              if (nextExerciseIndex !== null) navigate(nextExerciseIndex);
+            }}
+            style={({ pressed }) => [
+              styles.exerciseNavButton,
+              nextExerciseIndex === null && styles.disabled,
+              pressed && { opacity: 0.6 },
+            ]}
+          >
+            <Text style={[styles.exerciseNavLabel, { color: theme.text }]} numberOfLines={1}>
+              {labels.session.nextExercise}
+            </Text>
+            <Ionicons name="chevron-forward" size={16} color={theme.text} />
+          </Pressable>
+        </View>
+      ) : null}
+
       <ScrollView
         ref={pillsRef}
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.pills}
-        onLayout={(event) => setPillViewport(event.nativeEvent.layout.width)}
+        onLayout={(event) => {
+          if (event.nativeEvent.layout) setPillViewport(event.nativeEvent.layout.width);
+        }}
         style={styles.pillsScroll}
       >
         {pills.map((pill) => {
@@ -562,15 +739,14 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
               accessibilityState={{ selected }}
               hitSlop={4}
               onPress={() => navigate(pill.stepIndex)}
-              onLayout={(event) =>
+              onLayout={(event) => {
+                const layout = event.nativeEvent.layout;
+                if (!layout) return;
                 setPillLayouts((current) => ({
                   ...current,
-                  [pill.id]: {
-                    x: event.nativeEvent.layout.x,
-                    width: event.nativeEvent.layout.width,
-                  },
-                }))
-              }
+                  [pill.id]: { x: layout.x, width: layout.width },
+                }));
+              }}
               style={[
                 styles.pill,
                 {
@@ -606,28 +782,86 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
         })}
       </ScrollView>
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={labels.session.openExerciseInfo(exerciseName)}
-        onPress={() => setInfoExerciseId(step.exerciseId)}
-        style={({ pressed }) => [styles.preview, pressed && { opacity: 0.8 }]}
-      >
-        {preview.uri ? (
-          <Image
-            source={{ uri: preview.uri }}
-            style={styles.previewImage}
-            contentFit="contain"
-            autoplay={infoExerciseId === null}
-          />
+      <View style={styles.previewArea}>
+        <View style={styles.previewSwitch}>
+          {(
+            [
+              ["gif", labels.session.previewGif],
+              ["description", labels.session.previewDescription],
+            ] as const
+          ).map(([mode, label]) => {
+            const selected = previewMode === mode;
+            return (
+              <Pressable
+                key={mode}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => setPreviewMode(mode)}
+                style={({ pressed }) => [
+                  styles.previewSwitchButton,
+                  selected && { backgroundColor: theme.surface },
+                  pressed && { opacity: 0.6 },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.previewSwitchLabel,
+                    { color: selected ? theme.text : theme.textSecondary },
+                  ]}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {previewMode === "gif" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={labels.session.openExerciseInfo(exerciseName)}
+            onPress={() => setInfoExerciseId(step.exerciseId)}
+            style={({ pressed }) => [styles.preview, pressed && { opacity: 0.8 }]}
+          >
+            {preview.uri ? (
+              <Image
+                source={{ uri: preview.uri }}
+                style={styles.previewImage}
+                contentFit="contain"
+                autoplay={infoExerciseId === null}
+              />
+            ) : (
+              <View style={styles.previewPlaceholder}>
+                <Ionicons name="image-outline" size={32} color={theme.textSecondary} />
+                <Text style={[styles.previewLabel, { color: theme.textSecondary }]}>
+                  {labels.session.previewPlaceholder}
+                </Text>
+              </View>
+            )}
+          </Pressable>
         ) : (
-          <View style={styles.previewPlaceholder}>
-            <Ionicons name="image-outline" size={32} color={theme.textSecondary} />
-            <Text style={[styles.previewLabel, { color: theme.textSecondary }]}>
-              {labels.session.previewPlaceholder}
-            </Text>
-          </View>
+          <ScrollView
+            style={styles.description}
+            contentContainerStyle={styles.descriptionContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {instructionSteps.length > 0 ? (
+              instructionSteps.map((instruction, index) => (
+                <View key={`${index}-${instruction}`} style={styles.instruction}>
+                  <Text style={[styles.instructionNumber, { color: theme.textSecondary }]}>
+                    {index + 1}
+                  </Text>
+                  <Text style={[styles.instructionText, { color: theme.text }]}>{instruction}</Text>
+                </View>
+              ))
+            ) : (
+              <Text style={[styles.previewLabel, { color: theme.textSecondary }]}>
+                {labels.exercises.detail.noInstructions}
+              </Text>
+            )}
+          </ScrollView>
         )}
-      </Pressable>
+      </View>
 
       <KeyboardAvoidingView
         style={styles.bottom}
@@ -650,9 +884,11 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
               note={note}
               variantLabels={variantLabels}
               saving={applyRating.isPending}
+              addingSet={applyRating.isPending || addStep.isPending}
               error={ratingError}
               onOpenVariant={openSetVariant}
               onOk={submitRating}
+              onAddSet={addSetAndRate}
             />
           ) : (
             <SetZone
@@ -682,25 +918,40 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
       <SessionOptionsSheet
         visible={optionsOpen}
         onClose={() => setOptionsOpen(false)}
-        session={session}
-        plan={plan}
-        stepIndex={stepIndex}
-        exercises={exercises}
-        templateExists={templateExists}
         keepAwakeEnabled={keepAwake.enabled}
         onToggleKeepAwake={keepAwake.setEnabled}
         notificationsAllowed={notificationStatus === "granted"}
         notificationsKnown={notificationStatus !== "unknown"}
-        onOpenSetVariant={() => {
-          setOptionsOpen(false);
-          setVariantTarget({ kind: "set" });
-        }}
-        onOpenFallbackVariant={(permanent) => {
-          setOptionsOpen(false);
-          setVariantTarget({ kind: "fallback", permanent });
-        }}
+        onSkipExercise={requestSkipExercise}
+        onEditExercise={requestEditExercise}
         onFinish={finish}
         onAbandon={abandon}
+      />
+
+      <ExerciseEditSheet
+        visible={editOpen}
+        onClose={() => setEditOpen(false)}
+        session={session}
+        plan={plan}
+        stepIndex={stepIndex}
+        exercises={exercises}
+        onOpenFallbackVariant={() => setVariantTarget({ kind: "fallback", permanent: false })}
+      />
+
+      <TemplateUpdateSheet
+        visible={templatePromptOpen}
+        templateName={template?.name ?? session.snapshot.name}
+        diff={templateDiff ?? { added: [], removed: [], reordered: false, changed: false }}
+        names={new Map([...exercises].map(([id, value]) => [id, value.name]))}
+        saving={updateTemplate.isPending}
+        onConfirm={() => {
+          if (!pendingFinish) return;
+          finishNow(pendingFinish.early, pendingFinish.countInLoop, true);
+        }}
+        onSkip={() => {
+          if (!pendingFinish) return;
+          finishNow(pendingFinish.early, pendingFinish.countInLoop, false);
+        }}
       />
 
       <VariantPickerSheet
@@ -710,9 +961,7 @@ export function LiveSessionView({ session, initialFinishEarly = false }: LiveSes
         value={
           variantTarget?.kind === "segment"
             ? (segments[variantTarget.index]?.variantId ?? null)
-            : variantTarget?.kind === "set"
-              ? (segments[0]?.variantId ?? null)
-              : (item?.fallbackVariantId ?? null)
+            : (item?.fallbackVariantId ?? null)
         }
         onSelect={handleVariantSelected}
       />
@@ -832,12 +1081,80 @@ const styles = StyleSheet.create({
     fontWeight: 700,
     fontVariant: ["tabular-nums"],
   },
+  exerciseNav: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: Spacing.three,
+    gap: Spacing.two,
+  },
+  exerciseNavButton: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    paddingHorizontal: Spacing.one,
+    flexShrink: 1,
+  },
+  exerciseNavLabel: {
+    fontSize: FontSizes.xs,
+    fontWeight: 600,
+  },
+  disabled: {
+    opacity: 0.3,
+  },
+  previewArea: {
+    flex: 1,
+    minHeight: 120,
+    marginHorizontal: Spacing.three,
+    gap: Spacing.one,
+  },
+  previewSwitch: {
+    flexDirection: "row",
+    alignSelf: "center",
+    borderRadius: Radius.xl,
+    padding: 2,
+    gap: 2,
+  },
+  previewSwitchButton: {
+    minHeight: 36,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Radius.xl,
+    justifyContent: "center",
+  },
+  previewSwitchLabel: {
+    fontSize: FontSizes.xs,
+    fontWeight: 700,
+  },
   preview: {
     flex: 1,
     minHeight: 80,
-    marginHorizontal: Spacing.three,
     alignItems: "center",
     justifyContent: "center",
+  },
+  description: {
+    flex: 1,
+  },
+  descriptionContent: {
+    gap: Spacing.two,
+    paddingBottom: Spacing.two,
+  },
+  instruction: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Spacing.two,
+  },
+  instructionNumber: {
+    width: 18,
+    textAlign: "right",
+    fontSize: FontSizes.sm,
+    fontWeight: 700,
+    fontVariant: ["tabular-nums"],
+  },
+  instructionText: {
+    flex: 1,
+    fontSize: FontSizes.sm,
+    lineHeight: 20,
   },
   previewImage: {
     width: "100%",
@@ -853,6 +1170,7 @@ const styles = StyleSheet.create({
   },
   bottom: {
     flexShrink: 1,
+    minHeight: 0,
     maxHeight: "64%",
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.one,
@@ -861,6 +1179,7 @@ const styles = StyleSheet.create({
   },
   zone: {
     flexShrink: 1,
+    minHeight: 0,
     gap: Spacing.two,
   },
   empty: {

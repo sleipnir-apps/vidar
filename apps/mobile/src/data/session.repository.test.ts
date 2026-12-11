@@ -5,7 +5,7 @@ import { RoutineRepository } from "@/data/routine.repository";
 import { LiveSessionError, SessionRepository, SessionStartError } from "@/data/session.repository";
 import { WorkoutTemplateRepository } from "@/data/workout-template.repository";
 import { dayKey } from "@/domain/calendar";
-import { buildPlan } from "@/domain/session-plan";
+import { buildPlan, buildPlanFor } from "@/domain/session-plan";
 import { runMigrations } from "@/db/migrations";
 import { routineData, templateData } from "@/test/fixtures";
 import { createTestDatabase, type TestDatabase } from "@/test/sqlite-test-database";
@@ -234,6 +234,21 @@ test("plan edits keep validated steps and refuse to delete the last validated se
   expect(storedTemplate?.blocks[0].items[0].sets).toHaveLength(2);
 });
 
+test("skipping an exercise hides it from the plan but keeps the snapshot", async () => {
+  const template = await templates.create(USER_ID, templateData());
+  const session = await sessions.startWorkoutFromTemplate(USER_ID, template.id);
+  const frozen = JSON.stringify(session.snapshot);
+
+  const skipped = await sessions.skipExercise(USER_ID, session.id, 0);
+
+  expect(skipped.skippedExerciseIds).toEqual(["exercise-1"]);
+  expect(JSON.stringify(skipped.snapshot)).toBe(frozen);
+  expect(buildPlanFor(skipped.snapshot, skipped.skippedExerciseIds)).toEqual([]);
+
+  const stored = await sessions.getById(USER_ID, session.id);
+  expect(stored?.skippedExerciseIds).toEqual(["exercise-1"]);
+});
+
 test("permanent plan edits also update the source template", async () => {
   const template = await templates.create(USER_ID, templateData());
   const session = await sessions.startWorkoutFromTemplate(USER_ID, template.id);
@@ -299,6 +314,7 @@ function sessionDto(
     restDurationSec: null,
     restStepIndex: null,
     pausedMs: 0,
+    skippedExerciseIds: [],
     createdAt: startedAt,
     updatedAt: startedAt,
     deletedAt: null,

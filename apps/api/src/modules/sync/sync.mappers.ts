@@ -53,6 +53,7 @@ interface SessionDocument extends SyncDocument {
   restDurationSec: number | null;
   restStepIndex: number | null;
   pausedMs: number;
+  skippedExerciseIds: string[];
 }
 
 interface SettingsDocument extends SyncDocument {
@@ -128,6 +129,7 @@ export function toSessionDto(document: SyncDocument): SessionDto {
     restDurationSec: session.restDurationSec ?? null,
     restStepIndex: session.restStepIndex ?? null,
     pausedMs: session.pausedMs ?? 0,
+    skippedExerciseIds: session.skippedExerciseIds ?? [],
     createdAt: iso(session.createdAt as Date),
     updatedAt: iso(session.updatedAt),
     deletedAt: nullableIso(session.deletedAt),

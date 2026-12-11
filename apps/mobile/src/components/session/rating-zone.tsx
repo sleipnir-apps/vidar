@@ -5,12 +5,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "@/components/ui/button";
 import { LabeledInput } from "@/components/ui/labeled-input";
-import { Pill } from "@/components/ui/pill";
-import { FontSizes, MinTouchTarget, Spacing } from "@/constants/theme";
+import { FontSizes, MinTouchTarget, Radius, Spacing } from "@/constants/theme";
 import type { RatingValues } from "@/domain/session-plan";
 import { useTheme } from "@/hooks/use-theme";
 import { labels } from "@/i18n/labels.fr";
 
+import { RpeSlider } from "./rpe-slider";
 import { SegmentEditor } from "./segment-editor";
 import { emptySegment } from "./session-values";
 
@@ -20,9 +20,11 @@ interface RatingZoneProps {
   note: string | null;
   variantLabels: Map<string, string>;
   saving: boolean;
+  addingSet: boolean;
   error: string | null;
   onOpenVariant: (index: number) => void;
   onOk: (values: RatingValues) => void;
+  onAddSet: (values: RatingValues) => void;
 }
 
 /** Rating pane shown once a set is validated; never blocks the rest timer. */
@@ -32,9 +34,11 @@ export function RatingZone({
   note,
   variantLabels,
   saving,
+  addingSet,
   error,
   onOpenVariant,
   onOk,
+  onAddSet,
 }: RatingZoneProps) {
   const theme = useTheme();
   const [segments, setSegments] = useState<PerformedSegment[]>(set.segments);
@@ -56,6 +60,15 @@ export function RatingZone({
 
   function add() {
     setSegments((current) => [...current, { ...(current[current.length - 1] ?? emptySegment()) }]);
+  }
+
+  function values(): RatingValues {
+    return {
+      segments,
+      feeling,
+      rpe,
+      note: noteValue.trim() ? noteValue.trim() : null,
+    };
   }
 
   return (
@@ -86,42 +99,43 @@ export function RatingZone({
             {labels.session.addSegment}
           </Text>
         </Pressable>
+        <Text style={[styles.hint, { color: theme.textSecondary }]}>
+          {labels.session.addSegmentHint}
+        </Text>
 
         <View style={styles.field}>
           <Text style={[styles.label, { color: theme.textSecondary }]}>
             {labels.session.ratingFeeling}
           </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={styles.pills}>
-              {labels.session.feelings.map((label, index) => (
-                <Pill
-                  key={label}
-                  label={label}
-                  selected={feeling === index + 1}
-                  onPress={() => setFeeling(feeling === index + 1 ? null : index + 1)}
-                />
-              ))}
-            </View>
-          </ScrollView>
+          <View style={styles.feelings}>
+            {labels.session.feelingsEmojis.map((emoji, index) => {
+              const selected = feeling === index + 1;
+              return (
+                <Pressable
+                  key={emoji}
+                  accessibilityRole="button"
+                  accessibilityLabel={labels.session.feelings[index]}
+                  accessibilityState={{ selected }}
+                  onPress={() => setFeeling(selected ? null : index + 1)}
+                  style={[
+                    styles.feeling,
+                    {
+                      backgroundColor: selected ? theme.inverted : theme.surface,
+                      borderColor: selected ? theme.inverted : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={styles.feelingEmoji}>{emoji}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={[styles.feelingLabel, { color: theme.textSecondary }]}>
+            {feeling === null ? "" : labels.session.feelings[feeling - 1]}
+          </Text>
         </View>
 
-        <View style={styles.field}>
-          <Text style={[styles.label, { color: theme.textSecondary }]}>
-            {labels.session.ratingRpe}
-          </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={styles.pills}>
-              {Array.from({ length: 10 }, (_value, index) => index + 1).map((value) => (
-                <Pill
-                  key={value}
-                  label={String(value)}
-                  selected={rpe === value}
-                  onPress={() => setRpe(rpe === value ? null : value)}
-                />
-              ))}
-            </View>
-          </ScrollView>
-        </View>
+        <RpeSlider value={rpe} onChange={setRpe} />
 
         <LabeledInput
           label={labels.session.ratingNote}
@@ -136,17 +150,12 @@ export function RatingZone({
       </ScrollView>
 
       <View style={styles.footer}>
+        <Button label={labels.session.ratingOk} loading={saving} onPress={() => onOk(values())} />
         <Button
-          label={labels.session.ratingOk}
-          loading={saving}
-          onPress={() =>
-            onOk({
-              segments,
-              feeling,
-              rpe,
-              note: noteValue.trim() ? noteValue.trim() : null,
-            })
-          }
+          label={labels.session.addSetAfter}
+          variant="secondary"
+          loading={addingSet}
+          onPress={() => onAddSet(values())}
         />
       </View>
     </View>
@@ -155,10 +164,13 @@ export function RatingZone({
 
 const styles = StyleSheet.create({
   container: {
+    flexShrink: 1,
+    minHeight: 0,
     gap: Spacing.two,
   },
   body: {
     flexShrink: 1,
+    minHeight: 0,
   },
   bodyContent: {
     gap: Spacing.two,
@@ -175,8 +187,13 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.sm,
     fontWeight: 600,
   },
+  hint: {
+    fontSize: FontSizes.xs,
+    textAlign: "center",
+  },
   footer: {
     paddingTop: Spacing.one,
+    gap: Spacing.one,
   },
   field: {
     gap: Spacing.one,
@@ -185,9 +202,25 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.xs,
     fontWeight: 600,
   },
-  pills: {
+  feelings: {
     flexDirection: "row",
-    gap: Spacing.two,
+    gap: Spacing.one,
+  },
+  feeling: {
+    flex: 1,
+    height: MinTouchTarget,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  feelingEmoji: {
+    fontSize: 20,
+  },
+  feelingLabel: {
+    minHeight: 18,
+    fontSize: FontSizes.xs,
+    textAlign: "center",
   },
   error: {
     fontSize: FontSizes.xs,

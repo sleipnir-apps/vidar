@@ -12,6 +12,7 @@ import {
   addStep,
   applyRating,
   buildPlan,
+  buildPlanFor,
   finishSession,
   goTo,
   isSessionComplete,
@@ -21,6 +22,7 @@ import {
   removeStep,
   reorderExercises,
   setFallbackVariant,
+  skipExercise,
   skipRest,
   validateStep,
   type LiveState,
@@ -79,6 +81,7 @@ function state(source: SessionSnapshot, overrides: Partial<LiveState> = {}): Liv
     restDurationSec: null,
     restStepIndex: null,
     pausedMs: 0,
+    skippedExerciseIds: [],
     ...overrides,
   };
 }
@@ -159,6 +162,74 @@ describe("buildPlan", () => {
 
   test("skips an empty snapshot safely", () => {
     expect(buildPlan(snapshot([]))).toEqual([]);
+  });
+});
+
+describe("buildPlanFor", () => {
+  const source = snapshot([
+    block("block-1", "single", 1, [item("item-1", "exercise-1", [set("set-1"), set("set-2")])]),
+    block("block-2", "single", 1, [item("item-2", "exercise-2", [set("set-3")])]),
+  ]);
+
+  test("returns the full plan when nothing is skipped", () => {
+    expect(buildPlanFor(source, [])).toEqual(buildPlan(source));
+  });
+
+  test("hides skipped exercises and renumbers the remaining steps", () => {
+    const plan = buildPlanFor(source, ["exercise-1"]);
+
+    expect(plan.map((step) => step.id)).toEqual(["set-3:1"]);
+    expect(plan.map((step) => step.index)).toEqual([0]);
+    expect(plan.every((step) => step.exerciseId === "exercise-2")).toBe(true);
+  });
+});
+
+describe("skipExercise", () => {
+  const source = snapshot([
+    block("block-1", "single", 1, [item("item-1", "exercise-1", [set("set-1"), set("set-2")])]),
+    block("block-2", "single", 1, [item("item-2", "exercise-2", [set("set-3")])]),
+  ]);
+
+  test("records the block's exercises and moves to the next open step", () => {
+    const next = skipExercise(state(source), buildPlanFor(source, []), 0);
+
+    expect(next.skippedExerciseIds).toEqual(["exercise-1"]);
+    expect(next.currentStepIndex).toBe(0);
+    expect(buildPlanFor(next.snapshot, next.skippedExerciseIds).map((step) => step.id)).toEqual([
+      "set-3:1",
+    ]);
+    expect(next.snapshot).toBe(source);
+  });
+
+  test("skips a whole superset block and keeps prior skips", () => {
+    const superset = snapshot([
+      block("block-1", "single", 1, [item("item-1", "exercise-1", [set("set-1")])]),
+      block(
+        "block-2",
+        "superset",
+        1,
+        [
+          item("item-2", "exercise-2", [set("set-2")]),
+          item("item-3", "exercise-3", [set("set-3")]),
+        ],
+        90
+      ),
+      block("block-3", "single", 1, [item("item-4", "exercise-4", [set("set-4")])]),
+    ]);
+    const started = state(superset, { skippedExerciseIds: ["exercise-1"] });
+
+    const next = skipExercise(started, buildPlanFor(superset, ["exercise-1"]), 1);
+
+    expect(next.skippedExerciseIds).toEqual(["exercise-1", "exercise-2", "exercise-3"]);
+    expect(buildPlanFor(next.snapshot, next.skippedExerciseIds).map((step) => step.id)).toEqual([
+      "set-4:1",
+    ]);
+  });
+
+  test("leaves the state untouched for an unknown block", () => {
+    const started = state(source);
+
+    expect(skipExercise(started, buildPlanFor(source, []), 9)).toBe(started);
   });
 });
 

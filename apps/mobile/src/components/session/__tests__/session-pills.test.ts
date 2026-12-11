@@ -47,6 +47,7 @@ function stateFor(snapshot: SessionSnapshot): LiveState {
     restDurationSec: null,
     restStepIndex: null,
     pausedMs: 0,
+    skippedExerciseIds: [],
   };
 }
 

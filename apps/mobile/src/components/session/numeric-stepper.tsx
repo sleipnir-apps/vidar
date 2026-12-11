@@ -20,11 +20,19 @@ interface NumericStepperProps {
   onChange: (value: number | null) => void;
 }
 
+/** Large values shrink a notch so "100" and "10,25" always fit in full. */
+function valueFontSize(display: string): number {
+  if (display.length <= 3) return FontSizes.display;
+  if (display.length === 4) return 34;
+  if (display.length === 5) return 28;
+  return FontSizes.lg;
+}
+
 /**
- * Large numeric value with − / + and direct keyboard input. The value area is
- * given an explicit flex basis so Yoga on Android cannot collapse it to zero;
- * keyboard edits stay local until commit so decimals and clock values are
- * never interrupted.
+ * Large numeric value with − / + and direct keyboard input. Buttons sit on
+ * their own row so the value gets the card's full width (Android used to
+ * truncate it to "1…" when everything shared one line). Keyboard edits stay
+ * local until commit so decimals and clock values are never interrupted.
  */
 export function NumericStepper({
   label,
@@ -43,6 +51,7 @@ export function NumericStepper({
   const display =
     formatValue?.(value) ??
     (value === null ? "—" : integer ? String(Math.round(value)) : String(value));
+  const fontSize = valueFontSize(display);
 
   function clamp(next: number): number {
     return allowNegative ? next : Math.max(0, next);
@@ -76,10 +85,49 @@ export function NumericStepper({
       >
         {label}
       </Text>
-      <View style={styles.row}>
+
+      {editing ? (
+        <TextInput
+          autoFocus
+          value={text}
+          onChangeText={setText}
+          onBlur={commit}
+          onSubmitEditing={commit}
+          selectTextOnFocus
+          keyboardType={integer ? "number-pad" : "decimal-pad"}
+          inputMode={integer ? "numeric" : "decimal"}
+          accessibilityLabel={label}
+          style={[
+            styles.input,
+            { color: theme.text, fontSize, lineHeight: Math.round(fontSize * 1.15) },
+          ]}
+        />
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${label} : ${display}`}
+          onPress={startEditing}
+          style={styles.valueArea}
+        >
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+            style={[
+              styles.value,
+              { color: theme.text, fontSize, lineHeight: Math.round(fontSize * 1.15) },
+            ]}
+          >
+            {display}
+          </Text>
+        </Pressable>
+      )}
+
+      <View style={styles.stepperRow}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${labels.common.decrease} ${label}`}
+          hitSlop={4}
           onPress={() => adjust(-1)}
           style={({ pressed }) => [
             styles.button,
@@ -89,41 +137,10 @@ export function NumericStepper({
         >
           <Text style={[styles.buttonLabel, { color: theme.text }]}>−</Text>
         </Pressable>
-
-        {editing ? (
-          <TextInput
-            autoFocus
-            value={text}
-            onChangeText={setText}
-            onBlur={commit}
-            onSubmitEditing={commit}
-            selectTextOnFocus
-            keyboardType={integer ? "number-pad" : "decimal-pad"}
-            inputMode={integer ? "numeric" : "decimal"}
-            accessibilityLabel={label}
-            style={[styles.input, { color: theme.text }]}
-          />
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${label} : ${display}`}
-            onPress={startEditing}
-            style={styles.valueArea}
-          >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.55}
-              style={[styles.value, { color: theme.text }]}
-            >
-              {display}
-            </Text>
-          </Pressable>
-        )}
-
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${labels.common.increase} ${label}`}
+          hitSlop={4}
           onPress={() => adjust(1)}
           style={({ pressed }) => [
             styles.button,
@@ -145,7 +162,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     borderWidth: StyleSheet.hairlineWidth,
     paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.one,
+    paddingHorizontal: Spacing.two,
     gap: 2,
   },
   label: {
@@ -153,50 +170,41 @@ const styles = StyleSheet.create({
     fontWeight: 600,
     textAlign: "center",
   },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-  },
-  button: {
-    width: MinTouchTarget,
-    height: MinTouchTarget,
-    borderRadius: Radius.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buttonLabel: {
-    fontSize: FontSizes.lg,
-    fontWeight: 700,
-    lineHeight: 28,
-    includeFontPadding: false,
-  },
   valueArea: {
-    flex: 1,
-    minWidth: 0,
     minHeight: MinTouchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
   value: {
-    fontSize: FontSizes.display,
-    lineHeight: 46,
     fontWeight: 700,
     fontVariant: ["tabular-nums"],
     includeFontPadding: false,
     textAlign: "center",
   },
   input: {
-    flex: 1,
-    minWidth: 0,
     minHeight: MinTouchTarget,
     padding: 0,
     textAlign: "center",
     textAlignVertical: "center",
-    fontSize: FontSizes.display,
-    lineHeight: 46,
     fontWeight: 700,
     fontVariant: ["tabular-nums"],
+    includeFontPadding: false,
+  },
+  stepperRow: {
+    flexDirection: "row",
+    gap: Spacing.one,
+  },
+  button: {
+    flex: 1,
+    height: 40,
+    borderRadius: Radius.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  buttonLabel: {
+    fontSize: FontSizes.md,
+    fontWeight: 700,
+    lineHeight: 22,
     includeFontPadding: false,
   },
 });

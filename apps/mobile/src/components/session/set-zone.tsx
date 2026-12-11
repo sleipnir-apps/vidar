@@ -75,7 +75,9 @@ export function SetZone({
                   ? ` · ${labels.history.feeling} ${lastTime.feeling}/5`
                   : ""
               }${lastTime.rpe !== null ? ` · ${labels.history.rpe} ${lastTime.rpe}` : ""}`
-            : labels.session.firstTime}
+            : trackingType === "weight_reps"
+              ? `${labels.session.lastTimeTitle} · ${labels.session.toDefine}`
+              : labels.session.firstTime}
         </Text>
         {!exerciseAvailable ? (
           <Text style={[styles.lastTimeValue, { color: theme.textSecondary }]}>
@@ -103,6 +105,9 @@ export function SetZone({
             {labels.session.addSegment}
           </Text>
         </Pressable>
+        <Text style={[styles.hint, { color: theme.textSecondary }]}>
+          {labels.session.addSegmentHint}
+        </Text>
 
         {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
       </ScrollView>
@@ -140,6 +145,10 @@ const styles = StyleSheet.create({
   addSegmentLabel: {
     fontSize: FontSizes.sm,
     fontWeight: 600,
+  },
+  hint: {
+    fontSize: FontSizes.xs,
+    textAlign: "center",
   },
   footer: {
     paddingTop: Spacing.one,

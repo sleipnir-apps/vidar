@@ -123,6 +123,7 @@ const session: LocalSession = {
   restDurationSec: 90,
   restStepIndex: 0,
   pausedMs: 0,
+  skippedExerciseIds: [],
   updatedAt: "2026-12-09T10:00:00.000Z",
   durationSec: null,
 };
@@ -170,6 +171,10 @@ mock.module("@/features/sessions/use-live-session", () => ({
   useGoToStep: () => ({ mutate: goToStepSpy, isPending: false }),
   useSkipRest: () => ({ mutate: skipRestSpy, isPending: false }),
   useFinishSession: () => ({ mutate: finishSpy, isPending: false }),
+  useSkipExercise: () => ({ mutate: () => {}, isPending: false }),
+  useAddStep: () => ({ mutate: () => {}, isPending: false }),
+  useRemoveStep: () => ({ mutate: () => {}, isPending: false }),
+  useRemoveExerciseFromSession: () => ({ mutate: () => {}, isPending: false }),
   useSetSessionFallbackVariant: () => ({ mutate: setFallbackSpy, isPending: false }),
   useKeepAwakePreference: () => ({ enabled: false, isLoading: false, setEnabled: () => {} }),
   usePastSetsForExercise: () => ({ sets: [], isLoading: false }),
@@ -195,6 +200,7 @@ mock.module("@/features/training/use-exercise-map", () => ({
 
 mock.module("@/features/training/use-templates", () => ({
   useTemplates: () => ({ templates: [], isLoading: false }),
+  useUpdateTemplate: () => ({ mutate: () => {}, isPending: false }),
 }));
 
 mock.module(`${here}../rest-timer.tsx`, () => ({
@@ -265,7 +271,9 @@ describe("LiveSessionView", () => {
 
     expect(result.queryByText("FICHE ex-a")).toBeNull();
     expect(result.getByText("REST")).toBeTruthy();
-    expect(result.getByText(labels.session.firstTime)).toBeTruthy();
+    expect(
+      result.getByText(`${labels.session.lastTimeTitle} · ${labels.session.toDefine}`)
+    ).toBeTruthy();
     expect(restProps.at(-1)).toEqual({ endsAt: session.restEndsAt!, durationSec: 90 });
     expect(JSON.stringify(session)).toBe(before);
 

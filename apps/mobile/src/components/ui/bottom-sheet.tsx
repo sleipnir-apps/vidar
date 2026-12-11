@@ -47,9 +47,7 @@ export function BottomSheet({
         >
           <View style={[styles.handle, { backgroundColor: theme.border }]} />
           <View style={styles.header}>
-            <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
-              {title}
-            </Text>
+            <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={labels.common.close}

@@ -13,11 +13,11 @@ bun run typecheck
 bun run test
 ```
 
-Résultats au 2026-12-09 :
+Résultats au 2026-12-11 :
 
 - `bun run lint` : 0 erreur, 0 avertissement (contrats, API, mobile).
 - `bun run typecheck` : 0 erreur (contrats, API, mobile).
-- `bun run test` : 21 tests contrats + 97 tests API + 150 tests mobile, 0 échec.
+- `bun run test` : 21 tests contrats + 97 tests API + 158 tests mobile, 0 échec.
 
 Les tests mobiles utilisent `bun:sqlite` en mémoire derrière la même interface que
 `expo-sqlite`, donc migrations, repositories et logique de séance sont exercés sans
@@ -28,9 +28,10 @@ mocks partiels ne fuient entre fichiers.
 
 | Fichier | Ce qui est couvert |
 |---|---|
-| `src/domain/session-plan.test.ts` | plan aplati simple/superset/circuit (ordre, tours, repos de série/round, dernier pas sans repos), validation (id stable, chrono, notation en attente), notation (ressenti/RPE, note, étape suivante ouverte), navigation sans effet, repos sauté, fin terminée/en avance, ajout/suppression de série, conversion de bloc à la suppression d'exercice, ajout d'exercice, réordonnancement, variante de repli, reconstruction du plan qui conserve les pas validés, réconciliation du curseur et de la notation en attente |
+| `src/domain/session-plan.test.ts` | plan aplati simple/superset/circuit (ordre, tours, repos de série/round, dernier pas sans repos), `buildPlanFor` (plan complet sans exclusion, exercices passés masqués et étapes renumérotées), `skipExercise` (exercice du bloc ignoré, superset entier et exclusions conservées, bloc inconnu sans effet), validation (id stable, chrono, notation en attente), notation (ressenti/RPE, note, étape suivante ouverte), navigation sans effet, repos sauté, fin terminée/en avance, ajout/suppression de série, conversion de bloc à la suppression d'exercice, ajout d'exercice, réordonnancement, variante de repli, reconstruction du plan qui conserve les pas validés, réconciliation du curseur et de la notation en attente |
 | `src/domain/session-records.test.ts` | volume poids × reps (segments, séries de travail seulement), Epley borné à 1–12 reps, records globaux et par variante (poids, reps, 1RM, volume de séance, reps à poids donné, durée, distance), `bestWorkSet`, détection de nouveaux records, préremplissage (même position → dernière série de travail → cible du modèle, variante de repli), « Dernière fois », totaux de séance, comparaison avec la séance précédente sur les exercices communs |
-| `src/data/session.repository.test.ts` | instantané figé, starter de boucle, refus modèle absent/vide, calendrier, tombstone, validation/notation/correction persistées et relues, refus de finir sans série validée, avancement de boucle seulement si la séance est comptée, édition de plan qui conserve les pas validés, refus de supprimer la dernière série validée, éditions permanentes répercutées sur le modèle |
+| `src/domain/template-diff.test.ts` | même liste sans changement, poids/cibles/séries ignorés, exercices ajoutés et retirés, réordonnancement, doublon compté comme un ajout, aplatissement d'un bloc superset |
+| `src/data/session.repository.test.ts` | instantané figé, starter de boucle, refus modèle absent/vide, calendrier, tombstone, validation/notation/correction persistées et relues, refus de finir sans série validée, avancement de boucle seulement si la séance est comptée, édition de plan qui conserve les pas validés, refus de supprimer la dernière série validée, exercice passé masqué sans toucher à l'instantané, éditions permanentes répercutées sur le modèle |
 | `src/sync/sync-apply.test.ts` | pull paginé, curseur final, page invalide annulée, LWW, séance terminée jamais ressuscitée par une copie en cours plus récente, séance terminée plus récente appliquée |
 | `src/sync/sync-queue.test.ts` | ordre de prise, fusion create/update (agrégat complet), delete prioritaire, backoff |
 | `src/sync/sync-engine.test.ts` | rejeu d'un lot avec le même `operationId`, sans doublon |
@@ -44,10 +45,9 @@ mocks partiels ne fuient entre fichiers.
 | `src/api/client.test.ts` | refresh web et rotation de token |
 | `src/features/media/media-cache.service.web.test.ts` | téléchargement média après refresh |
 | `src/components/session/__tests__/session-values.test.ts` | champs attendus pour les 5 `trackingType`, poids toujours présent pour `weight_reps` et `bodyweight_reps` (charge signée optionnelle), valeurs formatées (`42,5`, `2:05`, `1 500`, `—`) |
-| `src/components/session/__tests__/numeric-stepper.test.tsx` | valeur, libellé, unité, tiret quand vide, ±, bornes et valeurs négatives, snapshot du composant |
+| `src/components/session/__tests__/numeric-stepper.test.tsx` | valeur, libellé, unité, tiret quand vide, ±, bornes et valeurs négatives, valeur pleine largeur et police adaptative (snapshot) |
 | `src/components/session/__tests__/segment-editor.test.tsx` | rendu des 5 `trackingType` (poids/reps, poids du corps, reps seules, durée, distance) et en-têtes de segment uniquement au-delà d'un segment |
 | `src/components/session/__tests__/theme-contrast.test.ts` | contraste WCAG ≥ 4,5:1 des textes sur fond et surface, en clair et en sombre |
-| `src/components/session/__tests__/template-update-switch.test.tsx` | libellé « Mettre à jour la séance modèle », explication par action, désactivé par défaut, cas « La séance modèle n'existe plus. » |
 | `src/components/session/__tests__/session-pills.test.ts` | numérotation globale par exercice (1, 2, 3… et non 1, 2, 3, 1, 2, 3), sélection, échauffement, état validé |
 | `src/components/session/__tests__/live-session-view.test.tsx` | en-tête et méta compacte, barre de progression, pastilles numérotées, ouverture/fermeture de la fiche exercice sans mutation, sans changement de `currentStepIndex`, `restEndsAt` ni `pendingRating` |
 
@@ -58,11 +58,11 @@ et des séances, y compris les champs live (`restEndsAt`, `restStepIndex`,
 Côté API, `sync.test.ts` couvre push/pull, les conflits LWW, l'idempotence et
 l'isolation entre utilisateurs ; aucun endpoint n'a été ajouté.
 
-## 2. Scénario manuel (12 étapes)
+## 2. Scénario manuel (13 étapes)
 
-> Non exécuté sur appareil dans cet environnement : l'émulateur Android a été lancé
-> sans fenêtre et n'a pas pu être validé visuellement. Les notifications en
-> arrière-plan, iOS et l'optimisation batterie restent à vérifier sur un appareil
+> Le parcours ci-dessous a été rejoué sur l'émulateur Android après les corrections du
+> 2026-12-11 ; le détail vérifié et les captures sont en § 4 et § 5. Les notifications
+> en arrière-plan, iOS et l'optimisation batterie restent à vérifier sur un appareil
 > réel. Le lint, le typecheck et les tests automatisés ci-dessus sont vérifiés.
 
 Pré-requis : API lancée (`bun run dev:api`), MongoDB disponible, un compte enregistré,
@@ -74,29 +74,41 @@ EXPO_PUBLIC_API_URL=http://10.0.2.2:3000 bun run start   # puis « a » pour And
 ```
 
 1. **Démarrer et reprendre.** Accueil → « Lancer ». Vérifier l'en-tête (exercice,
-   « Exercice 1/N », « Série 1/3 », barre de progression), le bouton Options et le
-   retour. Quitter l'écran, revenir : la bannière « Depuis … » propose « Reprendre » et
-   « Abandonner ». La reprendre retrouve la même série.
-2. **Valider une série.** Saisir poids/reps avec −/+, puis au clavier. Valider : la
-   série passe à l'état validé, le chrono de repos démarre (500 ms, chiffres
-   tabulaires), l'icône de notation s'ouvre. Le son et l'haptique se déclenchent à
-   zéro ; « Passer » masque le chrono.
-3. **Notation.** Modifier les valeurs, choisir un ressenti (5 choix) et un RPE 1–10,
-   ajouter une note, valider. La série suivante s'affiche, préremplie avec la même
-   position de la dernière séance. « Dernière fois » affiche la série de référence.
-4. **Segments.** Ajouter un segment (drop set), le supprimer par balayage **et** par
-   le bouton corbeille. Changer la variante d'un segment. Vérifier la somme des
-   segments dans le récapitulatif.
+   « Exercice 1/N », « Série 1/3 », barre de progression), la navigation
+   « Exercice précédent / suivant », le bouton Options et le retour. Quitter l'écran,
+   revenir : la bannière « Depuis … » propose « Reprendre » et « Abandonner ». La
+   reprendre retrouve la même série.
+2. **Valider une série.** Saisir poids/reps avec −/+, puis au clavier : la valeur reste
+   entière (100, 10,25). Valider : la série passe à l'état validé, le chrono de repos
+   démarre (500 ms, chiffres tabulaires), l'icône de notation s'ouvre. Le temps passe
+   en rouge à partir de 10 s. Le son et l'haptique se déclenchent à zéro ; « Passer »
+   masque le chrono.
+3. **Notation.** Modifier les valeurs, choisir un ressenti parmi les 5 emojis (ils
+   occupent toute la largeur), déplacer le curseur RPE de 1 à 10 (le libellé à côté
+   explique la valeur), ajouter une note, valider. « Faire une série de plus » ajoute
+   une série après celle qui vient d'être validée. La série suivante s'affiche,
+   préremplie avec la même position de la dernière séance ; sans historique, la ligne
+   affiche « Dernière fois · à définir ».
+4. **Aperçu et segments.** Basculer l'aperçu au centre entre GIF et description
+   (étapes numérotées). Lire l'explication sous « Ajouter un segment » (« Un segment =
+   une partie de la série, par exemple un dropset. »). Ajouter un segment (drop set),
+   le supprimer par balayage **et** par le bouton corbeille. Changer la variante d'un
+   segment. Vérifier la somme des segments dans le récapitulatif.
 5. **Superset/circuit.** Sur un bloc à plusieurs exercices, vérifier l'ordre des tours,
    le libellé « Tour x/y », la liste compacte des exercices et l'absence de repos entre
    les exercices d'un même tour.
-6. **Options — éditer.** Réordonner les exercices non commencés (flèches), ajouter un
-   exercice (fin ou après l'exercice courant, 3 séries, case « définitif »), ajouter ou
-   supprimer une série non validée. Vérifier qu'une série validée ne peut pas être
-   supprimée. Cocher « définitif » puis rouvrir le modèle : l'édition y figure.
-7. **Options — variante, écran, fin.** Changer la variante pour cette série, les
-   suivantes, ou la variante de repli du modèle. Désactiver « Garder l'écran allumé »
-   puis le réactiver. Terminer la séance une fois toutes les séries validées.
+6. **Options — passer / modifier.** La feuille Options ne propose plus d'édition du
+   modèle. « Passer cet exercice » demande confirmation puis masque l'exercice du plan
+   courant (la fois suivante, la préremplissage vient de la séance n-2). « Modifier cet
+   exercice » ouvre une feuille : ajouter une série, retirer la dernière série non
+   validée, changer la variante de repli, retirer l'exercice. Aucune de ces actions ne
+   touche le modèle.
+7. **Options — écran, fin.** Désactiver « Garder l'écran allumé » puis le réactiver.
+   Terminer la séance une fois toutes les séries validées : si les exercices, leur
+   nombre ou leur ordre diffèrent du modèle, une feuille « Mettre à jour la séance
+   modèle ? » liste les ajouts, retraits et réordonnancements (les poids ne sont pas
+   comparés) et propose de mettre à jour ou de terminer sans mise à jour. Sans
+   différence, la fin est directe.
 8. **Fin en avance.** Abandonner une série non validée, puis Options → « Terminer ».
    Vérifier « Terminer en avance ? », les deux choix « compter / ne pas compter dans la
    boucle », et que le choix modifie le curseur de la boucle. Une séance sans aucune
@@ -116,6 +128,10 @@ EXPO_PUBLIC_API_URL=http://10.0.2.2:3000 bun run start   # puis « a » pour And
     encore une série, terminer, consulter l'historique et les records. Relancer l'app :
     tout est présent. Rétablir le réseau et vérifier la synchronisation sur un second
     appareil.
+13. **Connexion au clavier.** Sur mobile, ouvrir Connexion puis toucher un champ :
+    l'écran remonte et le bouton « Se connecter » reste visible au-dessus du clavier.
+    Faire défiler, fermer le clavier en glissant : le bouton reste atteignable. Même
+    vérification sur Inscription.
 
 ## 3. Limites connues
 
@@ -174,7 +190,7 @@ Compte de test local. Séance de 5 exercices couvrant les 5 `trackingType`.
 | 1 | Reps/poids visibles pour poids+reps, poids du corps, reps seules, durée, distance | OK — 40/10, « — »/8, 12, 1:00, 1 000 |
 | 2 | Écran live sans espace vide ni texte coupé à 200 % de police | OK — aucun chevauchement, bouton non rogné |
 | 3 | Ouvrir la fiche depuis le nom et revenir pendant le repos | OK — chrono et notation conservés, aucune mutation ; GIF mis en pause puis repris |
-| 4 | Ajouter un exercice avec et sans « Mettre à jour la séance modèle » | OK — interrupteur désactivé par défaut, explication affichée, phrase secondaire « Sinon… » |
+| 4 | Ajouter un exercice avec et sans « Mettre à jour la séance modèle » | OK à l'époque — interrupteur retiré depuis (voir § 5) |
 | 5 | Thème clair / sombre | OK — valeurs et libellés lisibles dans les deux thèmes |
 
 Captures (avant → après) :
@@ -183,7 +199,7 @@ Captures (avant → après) :
 - ![Après — valeurs visibles](live-android-after.png)
 - ![Police système 200 %](live-android-font-200.png)
 - ![Thème sombre](live-android-dark.png)
-- ![Interrupteur « Mettre à jour la séance modèle »](live-android-template-switch.png)
+- ![Interrupteur « Mettre à jour la séance modèle » — retiré depuis](live-android-template-switch.png)
 
 ### 4.4 Non vérifié
 
@@ -192,3 +208,47 @@ Captures (avant → après) :
   optimisation batterie.
 - Fiche exercice sur un exercice sans média en mode hors ligne total (le placeholder
   sobre « Aperçu indisponible » a été vérifié en ligne sur un exercice perso sans GIF).
+
+## 5. Correctif étape 5 bis — corrections d'usage du mode live
+
+### 5.1 Changements
+
+- Valeur de série pleine largeur et police adaptative : 100 kg et 10,25 s'affichent en
+  entier ; les boutons −/+ sont plus petits et la carte garde le focus clavier.
+- Ressenti : 5 emojis sur toute la largeur ; RPE par curseur 1–10 (`PanResponder`, sans
+  dépendance native) avec l'explication à droite.
+- Chrono de repos en rouge à partir de 10 s.
+- Aperçu central : bascule GIF / description, et explication de « Ajouter un segment ».
+- Navigation « Exercice précédent / suivant » en plus des pastilles de série.
+- Options : « Passer cet exercice » (confirmation, préremplissage depuis n-2, « à
+  définir » sans historique) et « Modifier cet exercice » (séries, variante de repli,
+  retrait) remplacent l'édition du modèle ; rien n'est écrit dans le modèle.
+- Fin de séance : comparaison de la liste aplatie des exercices (ajouts, retraits,
+  réordonnancement ; poids, cibles et nombre de séries ignorés) et feuille « Mettre à
+  jour la séance modèle ? » avec « Terminer sans mettre à jour ».
+- Connexion / inscription : l'écran remonte au-dessus du clavier.
+
+### 5.2 Scénario Android exécuté (2026-12-11)
+
+| # | Scénario | Résultat |
+|---|---|---|
+| 1 | Poids 40/100 et 10,25, boutons −/+ réduits | OK — valeur complète, boutons accessibles |
+| 2 | Chrono de repos | OK — 0:05 affiché en rouge, barre et « Passer » visibles |
+| 3 | Ressenti, RPE, note, OK, « Faire une série de plus » | OK — emojis pleine largeur, curseur 1–10, pied de page au-dessus de la barre système |
+| 4 | Aperçu GIF / description et aide de segment | OK — bascule conservée pendant la séance, GIF chargé |
+| 5 | Navigation précédent / suivant entre exercices | OK — exercice 3/3 puis précédent, état des séries conservé |
+| 6 | Passer / modifier un exercice | OK — confirmation, exercice masqué, plan renuméroté, instantané intact |
+| 7 | Fin de séance avec différence de liste | OK — « Retiré : Pompes test », « Les poids et les cibles ne sont pas comparés. », fin sans mise à jour laisse le modèle intact |
+| 8 | Fin de séance sans différence | OK — récapitulatif direct, aucune feuille de mise à jour |
+| 9 | Connexion au clavier | OK — bouton « Se connecter » visible au-dessus du clavier |
+
+Captures :
+
+- ![Chrono rouge et notation](live-android-rest-red.png)
+- ![Feuille de mise à jour du modèle](live-android-template-update.png)
+
+### 5.3 Non vérifié
+
+- iOS et appareil physique.
+- Inscription au clavier (même composant que la connexion, vérifiée sur Connexion).
+- Thème sombre et police système 200 % après ces changements.

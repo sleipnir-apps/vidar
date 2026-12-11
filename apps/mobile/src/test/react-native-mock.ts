@@ -44,6 +44,9 @@ export function createReactNativeMock(os: "android" | "ios" | "web") {
       select: (value: Record<string, unknown>) => value[os] ?? value.native ?? value.default,
     },
     useColorScheme: () => "light",
+    PanResponder: {
+      create: (handlers: Record<string, unknown>) => ({ panHandlers: handlers }),
+    },
     Dimensions: { get: () => ({ width: 360, height: 640 }) },
     Animated: {
       View,

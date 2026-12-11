@@ -32,6 +32,49 @@ exports[`NumericStepper matches the input snapshot 1`] = `
         {
           "$$typeof": Symbol(react.test.json),
           "children": [
+            "42,5",
+          ],
+          "props": {
+            "adjustsFontSizeToFit": true,
+            "minimumFontScale": 0.7,
+            "numberOfLines": 1,
+            "style": [
+              {
+                "fontVariant": [
+                  "tabular-nums",
+                ],
+                "fontWeight": 700,
+                "includeFontPadding": false,
+                "textAlign": "center",
+              },
+              {
+                "color": "#000000",
+                "fontSize": 34,
+                "lineHeight": 39,
+              },
+            ],
+          },
+          "type": "Text",
+        },
+      ],
+      "props": {
+        "accessibilityLabel": "Poids (kg) : 42,5",
+        "accessibilityRole": "button",
+        "onPress": [Function: startEditing],
+        "style": {
+          "alignItems": "center",
+          "justifyContent": "center",
+          "minHeight": 48,
+        },
+      },
+      "type": "Pressable",
+    },
+    {
+      "$$typeof": Symbol(react.test.json),
+      "children": [
+        {
+          "$$typeof": Symbol(react.test.json),
+          "children": [
             {
               "$$typeof": Symbol(react.test.json),
               "children": [
@@ -40,10 +83,10 @@ exports[`NumericStepper matches the input snapshot 1`] = `
               "props": {
                 "style": [
                   {
-                    "fontSize": 24,
+                    "fontSize": 16,
                     "fontWeight": 700,
                     "includeFontPadding": false,
-                    "lineHeight": 28,
+                    "lineHeight": 22,
                   },
                   {
                     "color": "#000000",
@@ -56,53 +99,9 @@ exports[`NumericStepper matches the input snapshot 1`] = `
           "props": {
             "accessibilityLabel": "Diminuer Poids (kg)",
             "accessibilityRole": "button",
+            "hitSlop": 4,
             "onPress": [Function],
             "style": [Function],
-          },
-          "type": "Pressable",
-        },
-        {
-          "$$typeof": Symbol(react.test.json),
-          "children": [
-            {
-              "$$typeof": Symbol(react.test.json),
-              "children": [
-                "42,5",
-              ],
-              "props": {
-                "adjustsFontSizeToFit": true,
-                "minimumFontScale": 0.55,
-                "numberOfLines": 1,
-                "style": [
-                  {
-                    "fontSize": 40,
-                    "fontVariant": [
-                      "tabular-nums",
-                    ],
-                    "fontWeight": 700,
-                    "includeFontPadding": false,
-                    "lineHeight": 46,
-                    "textAlign": "center",
-                  },
-                  {
-                    "color": "#000000",
-                  },
-                ],
-              },
-              "type": "Text",
-            },
-          ],
-          "props": {
-            "accessibilityLabel": "Poids (kg) : 42,5",
-            "accessibilityRole": "button",
-            "onPress": [Function: startEditing],
-            "style": {
-              "alignItems": "center",
-              "flex": 1,
-              "justifyContent": "center",
-              "minHeight": 48,
-              "minWidth": 0,
-            },
           },
           "type": "Pressable",
         },
@@ -117,10 +116,10 @@ exports[`NumericStepper matches the input snapshot 1`] = `
               "props": {
                 "style": [
                   {
-                    "fontSize": 24,
+                    "fontSize": 16,
                     "fontWeight": 700,
                     "includeFontPadding": false,
-                    "lineHeight": 28,
+                    "lineHeight": 22,
                   },
                   {
                     "color": "#000000",
@@ -133,6 +132,7 @@ exports[`NumericStepper matches the input snapshot 1`] = `
           "props": {
             "accessibilityLabel": "Augmenter Poids (kg)",
             "accessibilityRole": "button",
+            "hitSlop": 4,
             "onPress": [Function],
             "style": [Function],
           },
@@ -141,9 +141,8 @@ exports[`NumericStepper matches the input snapshot 1`] = `
       ],
       "props": {
         "style": {
-          "alignItems": "center",
           "flexDirection": "row",
-          "gap": 2,
+          "gap": 4,
         },
       },
       "type": "View",
@@ -157,7 +156,7 @@ exports[`NumericStepper matches the input snapshot 1`] = `
         "flex": 1,
         "gap": 2,
         "minWidth": 0,
-        "paddingHorizontal": 4,
+        "paddingHorizontal": 8,
         "paddingVertical": 4,
       },
       {
