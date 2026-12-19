@@ -422,6 +422,7 @@ const styles = StyleSheet.create({
   },
   previewButton: {
     paddingVertical: Spacing.two,
+    paddingRight: Spacing.two,
   },
   rowMain: {
     flex: 1,
